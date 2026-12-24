@@ -1,0 +1,55 @@
+# Formwerk: Generative Design & Lattices for SolidCraft
+
+A SolidCraft plugin for lightweight parts, with two tools:
+
+- **Generative Design:** you give the design space, the fixed faces and the forces. The plugin keeps
+  material only where it carries the load (topology optimisation).
+- **Lattice:** replaces the inside of a part with a lattice (gyroid, honeycomb, struts, Voronoi and more),
+  with or without a solid skin.
+
+Everything runs locally inside SolidCraft. Nothing is sent anywhere.
+
+## Install
+
+Needs SolidCraft 0.70 or later. In **Preferences › Plugins** choose **Install plugin…** and pick the zip.
+SolidCraft asks you to allow:
+
+- a **folder called "exchange"** (read and write): the result reaches your design through it. Pick an empty
+  folder; the plugin overwrites its own `formwerk` files there each time.
+- the **file** command group (to insert the mesh), **512 MB of memory** and a larger **fuel** budget. The
+  optimisation is a real calculation and needs them.
+
+## Generative Design
+
+1. **Draw the design space:** a solid block with all its holes. More room gives a better shape.
+2. Open **Generative Design** and pick the block.
+3. **Fixed faces:** for example the inside faces of the screw holes.
+4. **Force:** pick the face it acts on and enter newtons (10 N is about 1 kg, minus Z is down). Up to four
+   forces; the part is designed to carry each one on its own.
+5. Choose how much material to keep, press **Compute shape**, then confirm **Insert Result**.
+
+Tips
+
+- **Edit Last Shape** opens the dialog again with all settings and picked faces from last time.
+- Start with Coarse, then go to Medium or Fine. Medium took 15 seconds to 2 minutes in our tests, depending on
+  the part; the very first run is slower.
+- Too bulky? Less material and thinner struts. Too delicate? The other way round.
+- If the part may also be pushed from the side, add a second force. Otherwise it is weak in that direction.
+- Prefer screw holes over a whole wall as fixed faces: every picked face keeps its rim.
+- Insert a result before you compute the next one. The exchange folder only holds the latest.
+
+## Please note
+
+**Deflection, stress and reserve are rough guide values, not a strength certificate.** They come from a
+coarse cube model with ideally rigid supports. Layer adhesion, notches, fatigue and buckling are not included.
+Do not use the result for anything safety-relevant without a proper analysis and testing.
+
+- The result is a mesh: good for printing, but no longer parametric. Compute again after changing the original.
+- **Convert to solid body** works up to 200,000 triangles and takes a while.
+- With a closed skin, resin or powder stays trapped inside. Leave faces open for those processes.
+- Small surface marks can remain where struts meet a rim, mostly with a rim below 3 mm or on Coarse.
+
+## Lattice
+
+Pick a body, then set lattice, skin and reinforcement. The preview cuts the part open so you can look inside.
+With a closed skin the outside stays exactly as in the original.

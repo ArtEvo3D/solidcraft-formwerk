@@ -1,0 +1,842 @@
+{
+ "id": "formwerk",
+ "name": "Formwerk",
+ "version": "0.3.1",
+ "min_host_version": "0.70.0",
+ "description": "Leichtbau: generatives Design nach Kräften und Befestigungen sowie Gitter im Bauteil (Gyroid, Waben, Stabgitter, Voronoi) mit fester Außenhaut.",
+ "capabilities": [
+  "commands@0.2",
+  "forms@0.1",
+  "user-storage@0.1"
+ ],
+ "runtime": {
+  "module": "formwerk.wasm",
+  "commands": [
+   "model.mesh",
+   "model.faces",
+   "inspect.distance_to_body",
+   "plugin.preview",
+   "solid.box",
+   "sketch.create",
+   "sketch.insert_dxf",
+   "sketch.finish",
+   "solid.extrude",
+   "file.insert_mesh",
+   "mesh.convert",
+   "browser.visibility",
+   "component.rename"
+  ],
+  "entries": [
+   {
+    "name": "form",
+    "effect": "edit",
+    "job": true,
+    "input_schema": {
+     "type": "object",
+     "title": "Generatives Design",
+     "description": "Material nur dort stehen lassen, wo die Kräfte laufen",
+     "x-solidcraft-icon": "icons/form.svg",
+     "x-solidcraft-field-order": "declared",
+     "x-solidcraft-sections": "collapsible",
+     "x-solidcraft-submit-label": "Form rechnen",
+     "required": [
+      "koerper",
+      "fest",
+      "last"
+     ],
+     "properties": {
+      "koerper": {
+       "type": "array",
+       "title": "Bauraum",
+       "description": "Voller Klotz mit allen Bohrungen. Nur darin darf Material stehen, also ruhig großzügig",
+       "minItems": 1,
+       "maxItems": 1,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "body"
+        ]
+       }
+      },
+      "fest": {
+       "type": "array",
+       "title": "Befestigung",
+       "description": "Flächen, die festsitzen, zum Beispiel die Schraubenlöcher",
+       "maxItems": 60,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "minItems": 1
+      },
+      "last": {
+       "type": "array",
+       "title": "Kraft greift hier an",
+       "description": "Zum Beispiel die Lagerbohrung",
+       "maxItems": 60,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "minItems": 1,
+       "x-solidcraft-section": "Kräfte"
+      },
+      "kraft_x": {
+       "type": "number",
+       "title": "Kraft X (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000
+      },
+      "kraft_y": {
+       "type": "number",
+       "title": "Kraft Y (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000
+      },
+      "kraft_z": {
+       "type": "number",
+       "title": "Kraft Z (N)",
+       "default": -500,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "description": "Minus = nach unten. 10 N sind etwa 1 kg"
+      },
+      "lastfaelle": {
+       "type": "string",
+       "title": "Anzahl Kräfte",
+       "description": "Das Teil muss jede Kraft einzeln aushalten",
+       "default": "1",
+       "oneOf": [
+        {
+         "const": "1",
+         "title": "Eine"
+        },
+        {
+         "const": "2",
+         "title": "Zwei"
+        },
+        {
+         "const": "3",
+         "title": "Drei"
+        },
+        {
+         "const": "4",
+         "title": "Vier"
+        }
+       ]
+      },
+      "last_2": {
+       "type": "array",
+       "title": "Kraft 2 greift hier an",
+       "description": "Leer lassen = dieselben Flächen wie bei der ersten Kraft",
+       "maxItems": 60,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "2",
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_x_2": {
+       "type": "number",
+       "title": "Kraft 2 X (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "2",
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_y_2": {
+       "type": "number",
+       "title": "Kraft 2 Y (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "2",
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_z_2": {
+       "type": "number",
+       "title": "Kraft 2 Z (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "2",
+         "3",
+         "4"
+        ]
+       }
+      },
+      "last_3": {
+       "type": "array",
+       "title": "Kraft 3 greift hier an",
+       "description": "Leer lassen = dieselben Flächen wie bei der ersten Kraft",
+       "maxItems": 60,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_x_3": {
+       "type": "number",
+       "title": "Kraft 3 X (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_y_3": {
+       "type": "number",
+       "title": "Kraft 3 Y (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_z_3": {
+       "type": "number",
+       "title": "Kraft 3 Z (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "3",
+         "4"
+        ]
+       }
+      },
+      "last_4": {
+       "type": "array",
+       "title": "Kraft 4 greift hier an",
+       "description": "Leer lassen = dieselben Flächen wie bei der ersten Kraft",
+       "maxItems": 60,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "eq": "4"
+       }
+      },
+      "kraft_x_4": {
+       "type": "number",
+       "title": "Kraft 4 X (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "eq": "4"
+       }
+      },
+      "kraft_y_4": {
+       "type": "number",
+       "title": "Kraft 4 Y (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "eq": "4"
+       }
+      },
+      "kraft_z_4": {
+       "type": "number",
+       "title": "Kraft 4 Z (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "eq": "4"
+       }
+      },
+      "material": {
+       "type": "number",
+       "title": "Material übrig lassen (%)",
+       "description": "Weniger = leichter und luftiger",
+       "default": 30,
+       "minimum": 5,
+       "maximum": 80,
+       "x-solidcraft-section": "Form"
+      },
+      "mindestdicke": {
+       "type": "number",
+       "title": "Strebendicke mindestens",
+       "description": "Ungefährer Wert; größer = wenige dicke Streben",
+       "default": 6,
+       "minimum": 1,
+       "maximum": 200,
+       "unit": "mm"
+      },
+      "rand": {
+       "type": "number",
+       "title": "Rand um gewählte Flächen",
+       "description": "So viel Material bleibt um Löcher und Auflagen immer stehen",
+       "default": 4,
+       "minimum": 0.5,
+       "maximum": 100,
+       "unit": "mm"
+      },
+      "halten": {
+       "type": "array",
+       "title": "Außerdem stehen lassen",
+       "description": "Weitere Flächen, an denen Material bleiben soll",
+       "maxItems": 60,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       }
+      },
+      "gleich_x": {
+       "type": "boolean",
+       "title": "Links und rechts gleich (X)",
+       "default": false
+      },
+      "gleich_y": {
+       "type": "boolean",
+       "title": "Vorn und hinten gleich (Y)",
+       "default": false
+      },
+      "gleich_z": {
+       "type": "boolean",
+       "title": "Oben und unten gleich (Z)",
+       "default": false
+      },
+      "werkstoff": {
+       "type": "string",
+       "title": "Werkstoff",
+       "description": "Für die Angaben zu Verformung und Reserve, die Form hängt nicht davon ab",
+       "default": "pla",
+       "oneOf": [
+        {
+         "const": "pla",
+         "title": "PLA"
+        },
+        {
+         "const": "petg",
+         "title": "PETG"
+        },
+        {
+         "const": "abs",
+         "title": "ABS / ASA"
+        },
+        {
+         "const": "nylon",
+         "title": "Nylon"
+        },
+        {
+         "const": "alu",
+         "title": "Aluminium"
+        },
+        {
+         "const": "stahl",
+         "title": "Stahl"
+        },
+        {
+         "const": "titan",
+         "title": "Titan"
+        }
+       ],
+       "x-solidcraft-section": "Rechnung"
+      },
+      "genauigkeit": {
+       "type": "string",
+       "title": "Genauigkeit",
+       "default": "mittel",
+       "oneOf": [
+        {
+         "const": "grob",
+         "title": "Grob (zum Probieren)"
+        },
+        {
+         "const": "mittel",
+         "title": "Mittel"
+        },
+        {
+         "const": "fein",
+         "title": "Fein (dauert einige Minuten)"
+        }
+       ]
+      },
+      "danach_einfuegen": {
+       "type": "boolean",
+       "title": "Danach einfügen",
+       "description": "Öffnet nach dem Rechnen den Dialog „Ergebnis einfügen“. Für Skripte ausschalten und den Eintrag einfuegen selbst aufrufen",
+       "default": true
+      }
+     }
+    }
+   },
+   {
+    "name": "wieder",
+    "effect": "edit",
+    "input_schema": {
+     "type": "object",
+     "title": "Letzte Form ändern",
+     "description": "Öffnet „Generatives Design“ mit den Einstellungen und Flächen vom letzten Mal",
+     "x-solidcraft-icon": "icons/wieder.svg",
+     "x-solidcraft-preview": false,
+     "x-solidcraft-submit-label": "Öffnen",
+     "properties": {}
+    }
+   },
+   {
+    "name": "gitter",
+    "effect": "edit",
+    "input_schema": {
+     "type": "object",
+     "title": "Gitter",
+     "description": "Bauteil innen durch ein leichtes Gitter ersetzen",
+     "x-solidcraft-icon": "icons/gitter.svg",
+     "x-solidcraft-field-order": "declared",
+     "x-solidcraft-sections": "collapsible",
+     "x-solidcraft-submit-label": "Gitter rechnen",
+     "required": [
+      "koerper"
+     ],
+     "properties": {
+      "koerper": {
+       "type": "array",
+       "title": "Körper",
+       "description": "Das Bauteil, das leichter werden soll",
+       "maxItems": 1,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "body"
+        ]
+       },
+       "minItems": 1
+      },
+      "gitter": {
+       "type": "string",
+       "title": "Gitterart",
+       "default": "gyroid",
+       "oneOf": [
+        {
+         "const": "gyroid",
+         "title": "Gyroid (Allrounder)"
+        },
+        {
+         "const": "diamant",
+         "title": "Diamant (steifer)"
+        },
+        {
+         "const": "schwarz_p",
+         "title": "Schwarz P (große Kammern)"
+        },
+        {
+         "const": "waben",
+         "title": "Waben (Röhren)"
+        },
+        {
+         "const": "wuerfel",
+         "title": "Stäbe: Würfel"
+        },
+        {
+         "const": "raumdiagonal",
+         "title": "Stäbe: Raumdiagonalen"
+        },
+        {
+         "const": "oktett",
+         "title": "Stäbe: Oktett (sehr steif)"
+        },
+        {
+         "const": "voronoi",
+         "title": "Stäbe: Voronoi (Knochen)"
+        },
+        {
+         "const": "schaum",
+         "title": "Schaum (geschlossene Zellen)"
+        }
+       ],
+       "x-solidcraft-section": "Gitter"
+      },
+      "zelle": {
+       "type": "number",
+       "title": "Zellgröße",
+       "default": 10,
+       "minimum": 2,
+       "maximum": 200,
+       "unit": "mm",
+       "description": "Abstand, in dem sich das Muster wiederholt"
+      },
+      "staerke": {
+       "type": "number",
+       "title": "Wand- / Stabdicke",
+       "default": 1.2,
+       "minimum": 0.4,
+       "maximum": 50,
+       "unit": "mm",
+       "description": "Beim Drucken am besten ein Vielfaches der Linienbreite"
+      },
+      "achse": {
+       "type": "string",
+       "title": "Röhrenrichtung",
+       "default": "z",
+       "oneOf": [
+        {
+         "const": "x",
+         "title": "X"
+        },
+        {
+         "const": "y",
+         "title": "Y"
+        },
+        {
+         "const": "z",
+         "title": "Z"
+        }
+       ],
+       "x-solidcraft-visible-when": {
+        "field": "gitter",
+        "eq": "waben"
+       }
+      },
+      "startwert": {
+       "type": "integer",
+       "title": "Zufallswert",
+       "description": "Andere Zahl, anderes Muster",
+       "default": 1,
+       "minimum": 1,
+       "maximum": 9999,
+       "x-solidcraft-visible-when": {
+        "field": "gitter",
+        "in": [
+         "voronoi",
+         "schaum"
+        ]
+       }
+      },
+      "haut": {
+       "type": "string",
+       "title": "Außenhaut",
+       "default": "geschlossen",
+       "oneOf": [
+        {
+         "const": "geschlossen",
+         "title": "Rundum geschlossen"
+        },
+        {
+         "const": "offen",
+         "title": "Mit offenen Flächen"
+        },
+        {
+         "const": "keine",
+         "title": "Keine, nur Gitter"
+        }
+       ],
+       "x-solidcraft-section": "Außenhaut",
+       "description": "Geschlossen: Außenform, Bohrungen und Kanten bleiben genau wie im Original"
+      },
+      "hautdicke": {
+       "type": "number",
+       "title": "Hautdicke",
+       "default": 1.6,
+       "minimum": 0.4,
+       "maximum": 50,
+       "unit": "mm",
+       "x-solidcraft-visible-when": {
+        "field": "haut",
+        "in": [
+         "geschlossen",
+         "offen"
+        ]
+       }
+      },
+      "offene_flaechen": {
+       "type": "array",
+       "title": "Offene Flächen",
+       "description": "Hier sieht man ins Gitter hinein",
+       "maxItems": 60,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "field": "haut",
+        "eq": "offen"
+       }
+      },
+      "verlauf": {
+       "type": "string",
+       "title": "Verstärkung",
+       "default": "kein",
+       "oneOf": [
+        {
+         "const": "kein",
+         "title": "Keine, überall gleich"
+        },
+        {
+         "const": "flaechen",
+         "title": "An gewählten Flächen"
+        },
+        {
+         "const": "rand",
+         "title": "Zum Rand hin"
+        },
+        {
+         "const": "achse",
+         "title": "Zu einem Ende hin"
+        }
+       ],
+       "x-solidcraft-section": "Verstärkung"
+      },
+      "dicke_flaechen": {
+       "type": "array",
+       "title": "Verstärkte Flächen",
+       "description": "Zum Beispiel Schraubenlöcher oder Auflagen",
+       "maxItems": 60,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "field": "verlauf",
+        "eq": "flaechen"
+       }
+      },
+      "verlauf_achse": {
+       "type": "string",
+       "title": "Richtung",
+       "default": "z",
+       "oneOf": [
+        {
+         "const": "x",
+         "title": "X"
+        },
+        {
+         "const": "y",
+         "title": "Y"
+        },
+        {
+         "const": "z",
+         "title": "Z"
+        }
+       ],
+       "x-solidcraft-visible-when": {
+        "field": "verlauf",
+        "eq": "achse"
+       }
+      },
+      "dick_oben": {
+       "type": "boolean",
+       "title": "Am oberen Ende dick",
+       "default": false,
+       "x-solidcraft-visible-when": {
+        "field": "verlauf",
+        "eq": "achse"
+       }
+      },
+      "staerke_dick": {
+       "type": "number",
+       "title": "Dicke dort",
+       "default": 2.4,
+       "minimum": 0.4,
+       "maximum": 50,
+       "unit": "mm",
+       "x-solidcraft-visible-when": {
+        "not": {
+         "field": "verlauf",
+         "eq": "kein"
+        }
+       }
+      },
+      "reichweite": {
+       "type": "number",
+       "title": "Reichweite",
+       "default": 10,
+       "minimum": 0.5,
+       "maximum": 1000,
+       "unit": "mm",
+       "description": "Auf dieser Strecke geht die Dicke auf den normalen Wert zurück",
+       "x-solidcraft-visible-when": {
+        "not": {
+         "field": "verlauf",
+         "eq": "kein"
+        }
+       }
+      },
+      "feinheit": {
+       "type": "string",
+       "title": "Feinheit",
+       "default": "mittel",
+       "oneOf": [
+        {
+         "const": "grob",
+         "title": "Grob (schnell)"
+        },
+        {
+         "const": "mittel",
+         "title": "Mittel"
+        },
+        {
+         "const": "fein",
+         "title": "Fein (glatter, große Datei)"
+        }
+       ],
+       "x-solidcraft-section": "Ergebnis"
+      },
+      "danach_einfuegen": {
+       "type": "boolean",
+       "title": "Danach einfügen",
+       "description": "Öffnet nach dem Rechnen den Dialog „Ergebnis einfügen“. Für Skripte ausschalten und den Eintrag einfuegen selbst aufrufen",
+       "default": true
+      }
+     }
+    }
+   },
+   {
+    "name": "einfuegen",
+    "effect": "edit",
+    "input_schema": {
+     "type": "object",
+     "title": "Ergebnis einfügen",
+     "description": "Das zuletzt gerechnete Gitter oder die Form in den Entwurf holen",
+     "x-solidcraft-icon": "icons/einfuegen.svg",
+     "x-solidcraft-field-order": "declared",
+     "x-solidcraft-preview": false,
+     "x-solidcraft-submit-label": "Einfügen",
+     "properties": {
+      "name": {
+       "type": "string",
+       "title": "Name",
+       "description": "So heißt es im Entwurf",
+       "default": ""
+      },
+      "ausblenden": {
+       "type": "boolean",
+       "title": "Original ausblenden",
+       "default": true
+      },
+      "original": {
+       "type": "string",
+       "title": "Original",
+       "description": "Name des ursprünglichen Körpers",
+       "default": "",
+       "x-solidcraft-visible-when": {
+        "field": "ausblenden",
+        "eq": true
+       }
+      },
+      "volumenkoerper": {
+       "type": "boolean",
+       "title": "In Volumenkörper umwandeln",
+       "default": false,
+       "description": "Nur nötig, wenn danach noch gebohrt oder geschnitten wird. Dauert länger"
+      }
+     }
+    }
+   }
+  ],
+  "limits": {
+   "fuel": 10000000000000,
+   "deadline_ms": 30000,
+   "memory_mib": 512
+  },
+  "permissions": {
+   "command_groups": [
+    "file"
+   ],
+   "files": [
+    {
+     "name": "ablage",
+     "read": true,
+     "write": true
+    }
+   ]
+  }
+ }
+}
