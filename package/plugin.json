@@ -1,7 +1,7 @@
 {
  "id": "formwerk",
  "name": "Formwerk",
- "version": "0.4.2",
+ "version": "0.6.1",
  "min_host_version": "0.70.0",
  "description": "Leichtbau: generatives Design nach Kräften und Befestigungen, Lager um Hindernisse herum verbinden sowie Gitter im Bauteil (Gyroid, Waben, Stabgitter, Voronoi) mit fester Außenhaut.",
  "capabilities": [
@@ -453,16 +453,32 @@
     "input_schema": {
      "type": "object",
      "title": "Lager verbinden",
-     "description": "Verbindet Lager mit einem tragenden Teil, das um Hindernisse herum wächst. Einen Bauraum braucht es nicht",
+     "description": "Verbindet Lager oder einzelne Flächen mit einem tragenden Teil, das um Hindernisse herum wächst. Einen Bauraum braucht es nicht",
      "x-solidcraft-icon": "icons/verbinden.svg",
      "x-solidcraft-field-order": "declared",
      "x-solidcraft-sections": "collapsible",
      "x-solidcraft-submit-label": "Verbindung rechnen",
-     "required": [
-      "fest",
-      "last"
-     ],
      "properties": {
+      "anschluss": {
+       "type": "string",
+       "title": "Verbinden",
+       "description": "Bei Flächen wachsen die Streben direkt von Fläche zu Fläche",
+       "default": "lager",
+       "oneOf": [
+        {
+         "const": "lager",
+         "title": "Runde Lager oder ganze Körper"
+        },
+        {
+         "const": "flaechen",
+         "title": "Nur gewählte Flächen"
+        },
+        {
+         "const": "beides",
+         "title": "Beides"
+        }
+       ]
+      },
       "fest": {
        "type": "array",
        "title": "Feste Lager",
@@ -477,7 +493,35 @@
          "body"
         ]
        },
-       "minItems": 1
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "lager",
+         "beides"
+        ]
+       }
+      },
+      "fest_flaechen": {
+       "type": "array",
+       "title": "Feste Flächen",
+       "description": "Flächen, auf denen das Teil festsitzt. Um den Körper herum wird nichts gebaut",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "flaechen",
+         "beides"
+        ]
+       }
       },
       "hindernis": {
        "type": "array",
@@ -508,8 +552,37 @@
          "body"
         ]
        },
-       "minItems": 1,
-       "x-solidcraft-section": "Kräfte"
+       "x-solidcraft-section": "Kräfte",
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "lager",
+         "beides"
+        ]
+       }
+      },
+      "last_flaechen": {
+       "type": "array",
+       "title": "Kraft an Fläche",
+       "description": "Von hier wachsen die Streben zu den festen Flächen",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-section": "Kräfte",
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "flaechen",
+         "beides"
+        ]
+       }
       },
       "kraft_x": {
        "type": "number",
@@ -572,11 +645,56 @@
         ]
        },
        "x-solidcraft-visible-when": {
-        "field": "lastfaelle",
-        "in": [
-         "2",
-         "3",
-         "4"
+        "all": [
+         {
+          "field": "lastfaelle",
+          "in": [
+           "2",
+           "3",
+           "4"
+          ]
+         },
+         {
+          "field": "anschluss",
+          "in": [
+           "lager",
+           "beides"
+          ]
+         }
+        ]
+       }
+      },
+      "last_flaechen_2": {
+       "type": "array",
+       "title": "Kraft 2 an Fläche",
+       "description": "Leer lassen = dieselben Flächen wie bei der ersten Kraft",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "all": [
+         {
+          "field": "lastfaelle",
+          "in": [
+           "2",
+           "3",
+           "4"
+          ]
+         },
+         {
+          "field": "anschluss",
+          "in": [
+           "flaechen",
+           "beides"
+          ]
+         }
         ]
        }
       },
@@ -640,10 +758,54 @@
         ]
        },
        "x-solidcraft-visible-when": {
-        "field": "lastfaelle",
-        "in": [
-         "3",
-         "4"
+        "all": [
+         {
+          "field": "lastfaelle",
+          "in": [
+           "3",
+           "4"
+          ]
+         },
+         {
+          "field": "anschluss",
+          "in": [
+           "lager",
+           "beides"
+          ]
+         }
+        ]
+       }
+      },
+      "last_flaechen_3": {
+       "type": "array",
+       "title": "Kraft 3 an Fläche",
+       "description": "Leer lassen = dieselben Flächen wie bei der ersten Kraft",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "all": [
+         {
+          "field": "lastfaelle",
+          "in": [
+           "3",
+           "4"
+          ]
+         },
+         {
+          "field": "anschluss",
+          "in": [
+           "flaechen",
+           "beides"
+          ]
+         }
         ]
        }
       },
@@ -704,8 +866,49 @@
         ]
        },
        "x-solidcraft-visible-when": {
-        "field": "lastfaelle",
-        "eq": "4"
+        "all": [
+         {
+          "field": "lastfaelle",
+          "eq": "4"
+         },
+         {
+          "field": "anschluss",
+          "in": [
+           "lager",
+           "beides"
+          ]
+         }
+        ]
+       }
+      },
+      "last_flaechen_4": {
+       "type": "array",
+       "title": "Kraft 4 an Fläche",
+       "description": "Leer lassen = dieselben Flächen wie bei der ersten Kraft",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "all": [
+         {
+          "field": "lastfaelle",
+          "eq": "4"
+         },
+         {
+          "field": "anschluss",
+          "in": [
+           "flaechen",
+           "beides"
+          ]
+         }
+        ]
        }
       },
       "kraft_x_4": {
@@ -813,7 +1016,14 @@
        "default": 4,
        "minimum": 0.5,
        "maximum": 100,
-       "unit": "mm"
+       "unit": "mm",
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "lager",
+         "beides"
+        ]
+       }
       },
       "abstand": {
        "type": "number",
@@ -843,13 +1053,33 @@
        "type": "boolean",
        "title": "Bohrungen zugänglich halten",
        "description": "Vor und hinter jeder Bohrung bleibt frei, damit die Schraube hineinpasst",
-       "default": true
+       "default": true,
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "lager",
+         "beides"
+        ]
+       }
       },
       "eben": {
        "type": "boolean",
        "title": "Unten eben lassen",
        "description": "Nichts wächst unter die festen Lager, wenn sie auf einer gemeinsamen Fläche stehen",
-       "default": true
+       "default": true,
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "lager",
+         "beides"
+        ]
+       }
+      },
+      "verzweigt": {
+       "type": "boolean",
+       "title": "Verzweigte Streben",
+       "description": "Mehrere schlanke Streben, die sich wie Finger verzweigen. Sieht organischer aus, gibt bei gleichem Gewicht aber mehr nach",
+       "default": false
       },
       "platz": {
        "type": "number",

@@ -61,11 +61,17 @@ For parts where you have no design space, for example a motorcycle swingarm.
 3. Open **Connect Bearings** and pick the fixed bearings, the obstacle and the bearing that takes the force.
 4. Enter a rough force, choose the amount of material (little, medium, much or grams) and compute.
 
+- **Connecting faces only:** set **Connect** to **Picked faces only** and pick, for example, the two sides of two plates
+  that look at each other. The struts grow straight from face to face and nothing is built around the plates. The
+  result may be several separate struts, the plates hold them together. **Both** mixes faces and round bearings in
+  one part.
 - The plugin finds the space around the bearings on its own. If the part spreads too far, set **Room around**.
 - A bearing that carries no load is still connected with a strut.
 - **Force comes from:** pick "All directions" for brackets, then every leg becomes strong. With a single direction
   only the legs that carry it get thick.
 - **Symmetry** works in every direction in which the bearings themselves are mirrored.
+- **Branching struts:** tick it and the part grows several slim struts that branch like fingers. It looks more
+  organic, but gives more under load at the same weight. Leave it off for the stiffest shape.
 - Still too bulky? Use little material, a thinner wall around the bearings and thinner struts.
 - Fixed bearings are treated as rigid. A real swingarm turns in its frame bearing and the shock absorber holds
   it, so add the shock mount as another fixed bearing.

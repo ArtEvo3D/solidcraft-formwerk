@@ -49,11 +49,17 @@ Wenn du keinen Bauraum hast oder zeichnen willst, zum Beispiel für eine Motorra
 3. „Lager verbinden“ öffnen, die festen Lager, das Hindernis und das Lager mit der Kraft anklicken.
 4. Kraft ungefähr eintragen, Material wählen (wenig, mittel, viel oder Gramm) und rechnen.
 
+- **Nur Flächen verbinden:** Oben bei „Verbinden“ auf „Nur gewählte Flächen“ stellen und zum Beispiel die zwei Seiten
+  von zwei Platten anklicken, die sich ansehen. Die Streben wachsen direkt von Fläche zu Fläche, um die Platten herum
+  wird nichts gebaut. Es dürfen auch mehrere einzelne Streben sein, die Platten halten sie zusammen. Mit „Beides“
+  gehen Flächen und runde Lager in einem Teil.
 - Den Platz außen herum sucht sich das Plugin selbst. Wird es zu ausladend, „Platz ringsum“ vorgeben.
 - Ein Lager, das keine Kraft abbekommt, wird trotzdem mit einer Strebe verbunden.
 - **„Kraft kommt aus“:** Für Halterungen „Allen Richtungen“ wählen, dann werden alle Beine kräftig. Mit nur einer
   Richtung wird dick, was diese Kraft trägt, und der Rest bleibt dünn.
 - **Symmetrie:** geht in jeder Richtung, in der die Lager selbst spiegelgleich liegen.
+- **„Verzweigte Streben“:** Mit Häkchen wachsen mehrere schlanke Streben, die sich wie Finger verzweigen. Das sieht
+  organischer aus, gibt bei gleichem Gewicht aber mehr nach. Ohne Häkchen wird das Teil am steifsten.
 - Noch zu massiv? Material „Wenig“, dünnere „Wand um die Lager“ und kleinere Strebendicke.
 - Feste Lager gelten als starr. Bei einer echten Schwinge dreht sich das Teil im Rahmenlager, und das
   Federbein hält dagegen: Dessen Aufnahme gehört deshalb als weiteres festes Lager dazu.

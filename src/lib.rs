@@ -13,6 +13,7 @@ macro_rules! tx {
 }
 
 mod bau;
+mod fachwerk;
 mod fem;
 mod form;
 mod gitter;
@@ -294,7 +295,22 @@ fn lager_lesen(name: &str, feld: &str) -> Result<Lager, PluginError> {
     let runde: Vec<(V, V, f32)> = liste["faces"].as_array().into_iter().flatten()
         .filter_map(|f| { let z = &f["cylinder"]; Some((v3(&z["axis"])?, v3(&z["origin"])?, z["radius"].as_f64()? as f32)) }).collect();
     let rund = Zylinder::erkennen(&netz, &runde);
-    Ok(Lager { name: name.to_string(), netz, rund })
+    Ok(Lager { name: name.to_string(), netz, rund, flaeche: None })
+}
+
+/// Eine angeklickte Fläche als Anschluss. `bekannt` spart das Lesen, wenn der Körper schon da ist.
+fn flaeche_lesen(wahl: &Value, name: &str, feld: &str, bekannt: Option<Netz>) -> Result<Lager, PluginError> {
+    let netz = match bekannt {
+        Some(n) => n,
+        None => { let n = netz_lesen_grob(name, feld, &[0.02, 0.05, 0.12, 0.3])?; lage_pruefen(name, &n, feld, 0.01)?; n }
+    };
+    let liste = run("model.faces", json!({"body": name}))?;
+    let t = flaechen(&json!({feld: [wahl]}), feld, name, &netz, &liste)?;
+    if t.is_empty() {
+        return Err(fehler(feld, tx!("Die gewählte Fläche gibt es nicht mehr. Bitte neu wählen.", "The picked face no longer exists. Please pick it again.")));
+    }
+    let flaeche = Some(verbinden::Flaeche::neu(&netz, &t));
+    Ok(Lager { name: name.to_string(), netz, rund: None, flaeche })
 }
 
 /// Lager verbinden: generatives Design ohne gezeichneten Bauraum.
@@ -302,12 +318,36 @@ fn verbinden_eintrag(p: &Value) -> Result<String, PluginError> {
     let zahl = |n: &str, sonst: f32| p[n].as_f64().map_or(sonst, |x| x as f32);
     control::progress(0.01, &tx!("Lager lesen", "Reading the bearings"));
     let mut lager: Vec<Lager> = Vec::new();
+    // Je Anschluss die Nummer der Fläche, bei ganzen Körpern nichts
+    let mut nummern: Vec<Option<String>> = Vec::new();
     let mut waehlen = |feld: &str| -> Result<Vec<usize>, PluginError> {
         let mut aus = Vec::new();
-        for name in p[feld].as_array().into_iter().flatten().filter_map(name_von) {
-            let i = match lager.iter().position(|l| l.name == name) {
+        let flaechenfeld = feld.replacen("fest", "fest_flaechen", 1).replacen("last", "last_flaechen", 1);
+        for w in p[&flaechenfeld].as_array().into_iter().flatten() {
+            let Some(name) = name_von(w) else { continue };
+            let nummer = Some(w["index"].to_string());
+            let i = match (0..lager.len()).find(|i| lager[*i].name == name && nummern[*i] == nummer) {
                 Some(i) => i,
-                None => { lager.push(lager_lesen(name, feld)?); lager.len() - 1 }
+                None => {
+                    let bekannt = lager.iter().find(|l| l.name == name).map(|l| l.netz.clone());
+                    lager.push(flaeche_lesen(w, name, &flaechenfeld, bekannt)?);
+                    nummern.push(nummer);
+                    lager.len() - 1
+                }
+            };
+            if !aus.contains(&i) { aus.push(i) }
+        }
+        for name in p[feld].as_array().into_iter().flatten().filter_map(name_von) {
+            let i = match (0..lager.len()).find(|i| lager[*i].name == name && nummern[*i].is_none()) {
+                Some(i) => i,
+                None => {
+                    if lager.iter().any(|l| l.name == name) {
+                        return Err(fehler(feld, tx!("Von „{name}“ ist schon eine Fläche gewählt. Bitte entweder den Körper oder seine Flächen nehmen.", "A face of “{name}” is already picked. Please use either the body or its faces.")));
+                    }
+                    lager.push(lager_lesen(name, feld)?);
+                    nummern.push(None);
+                    lager.len() - 1
+                }
             };
             if !aus.contains(&i) {
                 aus.push(i);
@@ -317,6 +357,9 @@ fn verbinden_eintrag(p: &Value) -> Result<String, PluginError> {
     };
     let fest = waehlen("fest")?;
     if fest.is_empty() {
+        if p["anschluss"] == "flaechen" {
+            return Err(fehler("fest_flaechen", tx!("Bitte die Flächen anklicken, die festsitzen.", "Please pick the faces that are held in place.")));
+        }
         return Err(fehler("fest", tx!("Bitte die Lager anklicken, die festsitzen, bei einer Schwinge zum Beispiel die am Rahmen.", "Please pick the bearings that are held in place, for a swingarm the ones on the frame.")));
     }
     let mut lasten = Vec::new();
@@ -327,9 +370,15 @@ fn verbinden_eintrag(p: &Value) -> Result<String, PluginError> {
             an = waehlen("last")?;
         }
         if an.is_empty() {
+            if p["anschluss"] == "flaechen" {
+                return Err(fehler("last_flaechen", tx!("Bitte die Fläche anklicken, an der die Kraft zieht.", "Please pick the face the force acts on.")));
+            }
             return Err(fehler("last", tx!("Bitte das Lager anklicken, an dem die Kraft zieht, bei einer Schwinge das am Rad.", "Please pick the bearing the force acts on, for a swingarm the one on the wheel.")));
         }
         if an.iter().any(|x| fest.contains(x)) {
+            if an.iter().any(|x| fest.contains(x) && lager[*x].flaeche.is_some()) {
+                return Err(fehler(&f("last_flaechen"), tx!("Diese Fläche ist schon als fest gewählt. Dort kann keine Kraft wirken.", "This face is already picked as fixed. No force can act there.")));
+            }
             return Err(fehler(&f("last"), tx!("Dieses Lager ist schon als fest gewählt. Dort kann keine Kraft wirken.", "This bearing is already picked as fixed. No force can act there.")));
         }
         let kraft = ["x", "y", "z"].map(|a| zahl(&f(&format!("kraft_{a}")), 0.0));
@@ -370,6 +419,8 @@ fn verbinden_eintrag(p: &Value) -> Result<String, PluginError> {
     }
     let mut hindernisse = Vec::new();
     for name in p["hindernis"].as_array().into_iter().flatten().filter_map(name_von) {
+        // Ein Körper mit gewählter Fläche ist ohnehin tabu
+        if lager.iter().any(|l| l.name == name && l.flaeche.is_some()) { continue }
         if lager.iter().any(|l| l.name == name) {
             return Err(fehler("hindernis", tx!("„{name}“ ist schon als Lager gewählt.", "“{name}” is already picked as a bearing.")));
         }
@@ -386,24 +437,27 @@ fn verbinden_eintrag(p: &Value) -> Result<String, PluginError> {
     };
     let (elemente, runden) = match p["genauigkeit"].as_str() { Some("grob") => (16_000, 24), Some("fein") => (80_000, 36), _ => (40_000, 30) };
     let erstes = lager[fest[0]].name.clone();
-    let a = verbinden::Auftrag {
+    let mut a = verbinden::Auftrag {
         lager, fest, lasten, hindernisse, abstand: zahl("abstand", 3.0), rand: zahl("rand", 4.0), dicke: zahl("mindestdicke", 6.0),
         menge, zugang: p["zugang"] != false, eben: p["eben"] != false,
-        gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true), platz: zahl("platz", 0.0), elemente, runden, e_modul: stoff.1,
+        gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true), platz: zahl("platz", 0.0), elemente, runden, e_modul: stoff.1, verzweigt: p["verzweigt"] == true,
     };
+    a.naehte_schliessen();
     let f = a.bauen(|t, was| control::progress(t, was)).map_err(|e| fehler("fest", e))?;
     let gramm = f.netz.volumen() as f32 / 1000.0 * stoff.3;
     let weg = f.werte.iter().take(gewollt).map(|w| w.0).fold(0.0, f32::max);
     let reserve = stoff.2 / f.werte.iter().map(|w| w.1).fold(0.0, f32::max).max(1e-6);
     user_storage::set("form", &p.to_string())?;
     user_storage::set("werkzeug", "\"verbinden\"")?;
+    // „Verzweigte Streben“ gewünscht, ging hier aber nicht: das soll man am Namen sehen
+    let ohne = if a.verzweigt && !f.verzweigt { tx!(", unverzweigt", ", not branched") } else { String::new() };
     ablegen(p, &f.netz, &tx!("Verbindung", "Connection"),
-        &tx!("Verbindung ({gramm:.0} g, {})", "Connection ({gramm:.0} g, {})", zustand(weg, reserve)), &erstes, false)?;
+        &tx!("Verbindung ({gramm:.0} g, {}{ohne})", "Connection ({gramm:.0} g, {}{ohne})", zustand(weg, reserve)), &erstes, false)?;
     Ok(json!({
         "gramm": (gramm * 10.0).round() / 10.0,
         "verformung_mm": f.werte.iter().map(|w| w.0).collect::<Vec<_>>(),
         "spannung_mpa": f.werte.iter().map(|w| w.1).collect::<Vec<_>>(),
-        "reserve": reserve,
+        "reserve": reserve, "verzweigt": f.verzweigt,
         "runde_lager": a.lager.iter().filter(|l| l.rund.is_some()).count(),
         "wuerfel_mm": f.schritt, "dreiecke": f.netz.d.len(), "lose_teile": f.lose, "cg": f.cg
     }).to_string())
@@ -422,7 +476,7 @@ fn wieder() -> Result<String, PluginError> {
     let letzte = p.to_string();
     let werkzeug = user_storage::get("werkzeug")?.is_some_and(|w| w.contains("verbinden"));
     let werkzeug = if werkzeug { "verbinden" } else { "form" };
-    let koerper = name_von(&p[if werkzeug == "form" { "koerper" } else { "fest" }][0]).unwrap_or("");
+    let koerper = name_von(&p[if werkzeug == "form" { "koerper" } else { "fest" }][0]).or(name_von(&p["fest_flaechen"][0])).unwrap_or("");
     // Der Bauraum ist nach dem Einfügen ausgeblendet; zum Ändern muss er wieder zu sehen sein
     run("browser.visibility", json!({"visible": true, "items": [koerper]})).map_err(|_| PluginError::Unsupported(
         tx!("Der Körper „{koerper}“ der letzten Form ist nicht in diesem Entwurf. Bitte den passenden Entwurf öffnen.", "The body “{koerper}” of the last shape is not in this design. Please open the matching design.")

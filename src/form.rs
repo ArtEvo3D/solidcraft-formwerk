@@ -62,6 +62,8 @@ pub struct Form {
     /// Dasselbe beim vollen Teil (mm)
     pub voll: f32,
     pub cg: usize,
+    /// „Verzweigte Streben“ hat geklappt (nur Lager verbinden)
+    pub verzweigt: bool,
 }
 
 pub const LEER: f32 = 1e-4;
@@ -82,7 +84,24 @@ pub struct Gitternetz {
     pub knoten: Vec<u32>,
     /// Muss Material bleiben, je Würfel im Bauteil
     pub stehen: Vec<bool>,
+    /// Gehört zum Nachbarteil, an dem das Bauteil anliegt: dort zählt keine Spannung. Leer = nirgends
+    pub nachbar: Vec<bool>,
 }
+
+impl Gitternetz {
+    /// Das Nachbarteil ist in Wirklichkeit viel dicker als die eine Schicht Würfel, die hier
+    /// mitrechnet: es soll die Kraft verteilen, ohne sich zwischen den Streben durchzubiegen
+    fn steif(&self, mut x: Vec<f32>) -> Vec<f32> {
+        #[cfg(test)]
+        let mal = std::env::var("GW_P").ok().and_then(|x| x.parse().ok()).unwrap_or(STEIF);
+        #[cfg(not(test))]
+        let mal = STEIF;
+        x.iter_mut().zip(&self.nachbar).filter(|x| *x.1).for_each(|x| *x.0 *= mal);
+        x
+    }
+}
+
+const STEIF: f32 = 20.0;
 
 /// Geglättet mit einem Zelt der halben Breite `r` (in Würfeln), Achse für Achse.
 pub fn zelt(f: &mut Vec<f32>, n: [usize; 3], r: f32) {
@@ -198,7 +217,7 @@ impl Formauftrag {
             f.iter_mut().for_each(|x| *x = x.map(|x| x / zahl));
             lasten.push(f);
         }
-        Ok((Gitternetz { r, aktiv, knoten, stehen }, fest, lasten))
+        Ok((Gitternetz { r, aktiv, knoten, stehen, nachbar: Vec::new() }, fest, lasten))
     }
 
     pub fn bauen(&self, teil: &Netz, melden: impl Fn(f32, &str)) -> Result<Form, String> {
@@ -226,12 +245,12 @@ impl Formauftrag {
             *s || weich(&r, &feld, r.ort(i % n[0], i / n[0] % n[1], i / (n[0] * n[1]))) > grenze
         }).collect();
         let werte = self.nachrechnen(&g, &mut loeser, &lasten, &mut u, &da, &mut cg);
-        Ok(Form { netz, lose, schritt: r.h, werte, voll, cg })
+        Ok(Form { netz, lose, schritt: r.h, werte, voll, cg, verzweigt: false })
     }
 
     /// Je Lastfall Nachgeben und Spannung, wenn nur die Würfel `da` aus Material sind.
     pub fn nachrechnen(&self, g: &Gitternetz, loeser: &mut Loeser, lasten: &[U], u: &mut [U], da: &[bool], cg: &mut usize) -> Vec<(f32, f32)> {
-        loeser.setzen(&da.iter().map(|d| if *d { 1.0 } else { self.leer.1 }).collect::<Vec<_>>());
+        loeser.setzen(&g.steif(da.iter().map(|d| if *d { 1.0 } else { self.leer.1 }).collect()));
         lasten.iter().zip(u).map(|(f, u)| {
             *cg += loeser.loesen(f, u, 2e-3, self.schritte.max(200)).0;
             (nachgeben(f, u) / (self.e_modul * g.r.h), spannung(g, u, da))
@@ -245,7 +264,7 @@ impl Formauftrag {
         let mut cg = 0;
 
         // Volles Teil: Maßstab für die Lastfälle
-        loeser.setzen(&vec![1.0; m]);
+        loeser.setzen(&g.steif(vec![1.0; m]));
         let mut gewicht = Vec::new();
         let mut voll = 0.0f32;
         for (f, u) in lasten.iter().zip(u.iter_mut()) {
@@ -279,7 +298,7 @@ impl Formauftrag {
             let p = (self.exponent.0 + 3.5 * t).min(self.exponent.1);
             let leer = if t < 0.7 { self.leer.0 * (self.leer.1 / self.leer.0).powf(t / 0.7) } else { self.leer.1 };
             let beta = if t < 0.5 { 1.0 } else { 1.0 + (self.scharf - 1.0) * 2.0 * (t - 0.5) };
-            loeser.setzen(&dichte.iter().map(|d| leer + (1.0 - leer) * d.powf(p)).collect::<Vec<_>>());
+            loeser.setzen(&g.steif(dichte.iter().map(|d| leer + (1.0 - leer) * d.powf(p)).collect()));
             let mut dc = vec![0.0f32; m];
             for ((f, u), w) in lasten.iter().zip(u.iter_mut()).zip(&gewicht) {
                 cg += loeser.loesen(f, u, if t < 0.6 { self.rest.0 } else { self.rest.1 }, self.schritte).0;
@@ -472,7 +491,7 @@ pub fn spannung(g: &Gitternetz, u: &U, da: &[bool]) -> f32 {
     let v = ecken(g.r.n);
     let nu = 0.33f32;
     let (l, m) = (nu / ((1.0 + nu) * (1.0 - 2.0 * nu)), 0.5 / (1.0 + nu));
-    let mut s: Vec<f32> = g.knoten.iter().zip(da).filter(|x| *x.1).map(|(k, _)| {
+    let mut s: Vec<f32> = g.knoten.iter().zip(da).enumerate().filter(|(i, x)| *x.1 && !g.nachbar.get(*i).is_some_and(|n| *n)).map(|(_, (k, _))| {
         let mut d = [[0.0f32; 3]; 3];
         for c in 0..8 {
             let w = u[*k as usize + v[c]];
