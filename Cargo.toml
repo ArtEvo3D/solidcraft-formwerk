@@ -1,6 +1,6 @@
 [package]
 name = "formwerk"
-version = "0.3.1"
+version = "0.4.2"
 edition = "2024"
 license = "MIT"
 description = "SolidCraft-Plugin: Leichtbau-Gitter (Gyroid, Waben, Stabgitter, Voronoi) mit fester Außenhaut"

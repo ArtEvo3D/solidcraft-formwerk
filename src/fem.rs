@@ -33,11 +33,17 @@ pub fn steifigkeit(nu: f64) -> [[f32; 24]; 24] {
     k.map(|z| z.map(|x| x as f32))
 }
 
-/// Eine Rasterstufe. `n` = Elemente je Richtung, Knoten sind je eins mehr.
+/// Knotenreihen eines Elements: je Reihe (y, z) die Nummer des ersten von zwei Knoten
+type Reihen = [u32; 4];
+
+/// Eine Rasterstufe. Gerechnet wird nur mit den Knoten, an denen Elemente hängen; sie sind der Reihe nach durchnummeriert.
 struct Stufe {
-    n: [usize; 3],
-    /// Aktive Elemente: (erster Knoten, Steifigkeit samt Kantenlänge; die nur auf der feinsten Stufe)
-    el: Vec<(u32, f32)>,
+    /// Nummern der benutzten Knoten im vollen Kasten, aufsteigend
+    voll: Vec<u32>,
+    /// Weitergabe an die gröbere Stufe: (Knoten hier, Knoten dort, Gewicht)
+    zu: Vec<(u32, u32, f32)>,
+    /// Aktive Elemente: (Knotenreihen, Steifigkeit samt Kantenlänge; die nur auf der feinsten Stufe)
+    el: Vec<(Reihen, f32)>,
     /// Gröbere Stufen: eigene Matrix je Element
     k: Vec<Matrix>,
     /// Nummer des Elements darüber und welches seiner acht Kinder es ist
@@ -122,15 +128,31 @@ fn punkt(a: &U, b: &U) -> f64 {
     a.iter().zip(b).map(|(x, y)| f64::from(x[0] * y[0] + x[1] * y[1] + x[2] * y[2])).sum()
 }
 
+#[inline(always)]
+fn ecke(k: &Reihen, c: usize) -> usize { k[c >> 1] as usize + (c & 1) }
+
+/// Nummeriert die Knoten der Elemente (gegeben durch ihren ersten Knoten) lückenlos durch.
+fn nummerieren(n: [usize; 3], erste: &[u32]) -> (Vec<u32>, Vec<u32>, Vec<(Reihen, f32)>) {
+    let v = ecken(n);
+    let mut nr = vec![u32::MAX; knoten(n)];
+    erste.iter().for_each(|k| v.iter().for_each(|v| nr[*k as usize + v] = 0));
+    let mut voll = Vec::new();
+    for (k, x) in nr.iter_mut().enumerate().filter(|x| *x.1 == 0) {
+        *x = voll.len() as u32;
+        voll.push(k as u32);
+    }
+    let el = erste.iter().map(|k| ([0, 2, 4, 6].map(|c| nr[*k as usize + v[c]]), 0.0)).collect();
+    (voll, nr, el)
+}
+
 impl Stufe {
     fn diagonale(&mut self, ke: &Matrix) {
-        let mut d = vec![[0.0f32; 3]; knoten(self.n)];
-        let v = ecken(self.n);
+        let mut d = vec![[0.0f32; 3]; self.voll.len()];
         for (z, (k, e)) in self.el.iter().enumerate() {
             let (m, e) = if self.k.is_empty() { (ke, *e) } else { (&self.k[z], 1.0) };
             for c in 0..8 {
                 for i in 0..3 {
-                    d[*k as usize + v[c]][i] += e * m[3 * c + i][3 * c + i];
+                    d[ecke(k, c)][i] += e * m[3 * c + i][3 * c + i];
                 }
             }
         }
@@ -145,12 +167,10 @@ impl Stufe {
     /// y = K u (feste Knoten bleiben 0)
     fn mal(&self, bl: &[[[f32; 4]; 3]; 8], u: &U, y: &mut U) {
         y.iter_mut().for_each(|x| *x = [0.0; 3]);
-        let v = ecken(self.n);
         if self.k.is_empty() {
             for (k, e) in &self.el {
-                let k = *k as usize;
                 let mut w: [[f32; 4]; 8] = std::array::from_fn(|c| {
-                    let x = u[k + v[c]];
+                    let x = u[ecke(k, c)];
                     [x[0] * e, x[1] * e, x[2] * e, 0.0]
                 });
                 falten(&mut w);
@@ -164,22 +184,21 @@ impl Stufe {
                 }
                 falten(&mut r);
                 for c in 0..8 {
-                    let z = &mut y[k + v[c]];
+                    let z = &mut y[ecke(k, c)];
                     (0..3).for_each(|i| z[i] += r[c][i]);
                 }
             }
         } else {
             for ((k, _), m) in self.el.iter().zip(&self.k) {
-                let k = *k as usize;
                 let mut r = [0.0f32; 24];
                 for c in 0..8 {
-                    let w = u[k + v[c]];
+                    let w = u[ecke(k, c)];
                     for i in 0..3 {
                         r.iter_mut().zip(&m[3 * c + i]).for_each(|(r, m)| *r += m * w[i]);
                     }
                 }
                 for c in 0..8 {
-                    let z = &mut y[k + v[c]];
+                    let z = &mut y[ecke(k, c)];
                     (0..3).for_each(|i| z[i] += r[3 * c + i]);
                 }
             }
@@ -208,27 +227,48 @@ const DAEMPFUNG: f32 = 0.55;
 impl Loeser {
     /// `aktiv`: erste Knoten der Elemente im Bauteil, `fest`: je Knoten.
     pub fn neu(n: [usize; 3], aktiv: &[u32], fest: Vec<bool>) -> Loeser {
-        let mut stufen = vec![Stufe { n, el: aktiv.iter().map(|k| (*k, 0.0)).collect(), k: Vec::new(), oben: Vec::new(), dia: Vec::new(), fest }];
-        while knoten(stufen.last().unwrap().n) > 300 {
+        let (mut erste, mut n) = (aktiv.to_vec(), n);
+        let (voll, mut nr, el) = nummerieren(n, &erste);
+        let fest = voll.iter().map(|k| fest[*k as usize]).collect();
+        let mut stufen = vec![Stufe { voll, zu: Vec::new(), el, k: Vec::new(), oben: Vec::new(), dia: Vec::new(), fest }];
+        while knoten(n) > 300 {
             let f = stufen.last_mut().unwrap();
-            let m = f.n.map(|x| x.div_ceil(2));
+            let m = n.map(|x| x.div_ceil(2));
             let (gy, gz) = (m[0] + 1, (m[0] + 1) * (m[1] + 1));
-            let (fy, fz) = (f.n[0] + 1, (f.n[0] + 1) * (f.n[1] + 1));
-            let mut nr = vec![u32::MAX; knoten(m)];
-            let mut el = Vec::new();
-            for (k, _) in &f.el {
+            let (fy, fz) = (n[0] + 1, (n[0] + 1) * (n[1] + 1));
+            let mut platz = vec![u32::MAX; knoten(m)];
+            let mut grobe = Vec::new();
+            for k in &erste {
                 let k = *k as usize;
                 let (x, y, z) = (k % fy, k % fz / fy, k / fz);
                 let g = x / 2 + gy * (y / 2) + gz * (z / 2);
-                if nr[g] == u32::MAX {
-                    nr[g] = el.len() as u32;
-                    el.push((g as u32, 0.0));
+                if platz[g] == u32::MAX {
+                    platz[g] = grobe.len() as u32;
+                    grobe.push(g as u32);
                 }
-                f.oben.push((nr[g], (x & 1 | (y & 1) << 1 | (z & 1) << 2) as u8));
+                f.oben.push((platz[g], (x & 1 | (y & 1) << 1 | (z & 1) << 2) as u8));
+            }
+            let (voll, nr_g, el) = nummerieren(m, &grobe);
+            for (z, k) in f.voll.iter().enumerate() {
+                let k = *k as usize;
+                let (i, j, k) = (k % fy, k % fz / fy, k / fz);
+                let w = 1.0 / (1 << ((i & 1) + (j & 1) + (k & 1))) as f32;
+                for c in k / 2..=k.div_ceil(2) {
+                    for b in j / 2..=j.div_ceil(2) {
+                        for a in i / 2..=i.div_ceil(2) {
+                            let g = nr_g[a + gy * b + gz * c];
+                            if g != u32::MAX {
+                                f.zu.push((z as u32, g, w));
+                            }
+                        }
+                    }
+                }
             }
             let k = vec![[[0.0; 24]; 24]; el.len()];
-            stufen.push(Stufe { n: m, el, k, oben: Vec::new(), dia: Vec::new(), fest: Vec::new() });
+            stufen.push(Stufe { voll, zu: Vec::new(), el, k, oben: Vec::new(), dia: Vec::new(), fest: Vec::new() });
+            (erste, n, nr) = (grobe, m, nr_g);
         }
+        drop(nr);
         let ke = steifigkeit(0.33);
         let kinder = (0..8).map(|c| {
             let mut m = [[0.0; 24]; 24];
@@ -248,17 +288,16 @@ impl Loeser {
             let (a, b) = self.stufen.split_at_mut(s);
             let (f, g) = (&a[s - 1], &mut b[0]);
             g.k.iter_mut().for_each(|k| *k = [[0.0; 24]; 24]);
-            let v = ecken(f.n);
             for (z, ((k, e), (o, c))) in f.el.iter().zip(&f.oben).enumerate() {
                 let (ziel, c) = (&mut g.k[*o as usize], *c as usize);
                 if s > 1 {
                     hoch(&f.k[z], c, 1.0, ziel);
-                } else if v.iter().any(|v| f.fest[*k as usize + v]) {
+                } else if (0..8).any(|c| f.fest[ecke(k, c)]) {
                     // Feste Knoten herausnehmen, damit auch die groben Stufen davon wissen
                     let mut m = ke;
                     for i in 0..24 {
                         for j in 0..24 {
-                            if f.fest[*k as usize + v[i / 3]] || f.fest[*k as usize + v[j / 3]] {
+                            if f.fest[ecke(k, i / 3)] || f.fest[ecke(k, j / 3)] {
                                 m[i][j] = 0.0;
                             }
                         }
@@ -285,16 +324,15 @@ impl Loeser {
             nr[3 * *k as usize + *i as usize] = z;
         }
         let mut a = vec![0.0f64; n * n];
-        let v = ecken(s.n);
         for (z0, (k, e)) in s.el.iter().enumerate() {
             let (m, e) = if s.k.is_empty() { (&self.ke, *e) } else { (&s.k[z0], 1.0) };
             for r in 0..24 {
-                let z = nr[3 * (*k as usize + v[r / 3]) + r % 3];
+                let z = nr[3 * ecke(k, r / 3) + r % 3];
                 if z == usize::MAX {
                     continue;
                 }
                 for c in 0..24 {
-                    let q = nr[3 * (*k as usize + v[c / 3]) + c % 3];
+                    let q = nr[3 * ecke(k, c / 3) + c % 3];
                     if q <= z {
                         a[z * n + q] += f64::from(e * m[r][c]);
                     }
@@ -354,7 +392,7 @@ impl Loeser {
         glaetten(&mut x, &mut t);
         st.mal(&self.bl, &x, &mut t);
         let g = &self.stufen[s + 1];
-        let mut rg = vec![[0.0f32; 3]; knoten(g.n)];
+        let mut rg = vec![[0.0f32; 3]; g.voll.len()];
         self.verbinden(s, |f, k, w| {
             if st.dia[f][0] != 0.0 {
                 (0..3).for_each(|i| rg[k][i] += w * (r[f][i] - t[f][i]));
@@ -377,29 +415,22 @@ impl Loeser {
     }
 
     /// Ruft für jeden feinen Knoten seine groben Nachbarn mit Gewicht auf.
+    #[inline(always)]
     fn verbinden(&self, s: usize, mut tun: impl FnMut(usize, usize, f32)) {
-        let (f, g) = (self.stufen[s].n, self.stufen[s + 1].n);
-        let (gy, gz) = (g[0] + 1, (g[0] + 1) * (g[1] + 1));
-        let mut z = 0;
-        for k in 0..=f[2] {
-            for j in 0..=f[1] {
-                for i in 0..=f[0] {
-                    let w = 1.0 / (1 << ((i & 1) + (j & 1) + (k & 1))) as f32;
-                    for c in k / 2..=k.div_ceil(2) {
-                        for b in j / 2..=j.div_ceil(2) {
-                            for a in i / 2..=i.div_ceil(2) {
-                                tun(z, a + gy * b + gz * c, w);
-                            }
-                        }
-                    }
-                    z += 1;
-                }
-            }
-        }
+        self.stufen[s].zu.iter().for_each(|(f, k, w)| tun(*f as usize, *k as usize, *w));
     }
+
+    fn holen(&self, u: &U) -> U { self.stufen[0].voll.iter().map(|k| u[*k as usize]).collect() }
 
     /// Löst K u = f ab der Näherung `u`. Liefert die Zahl der Schritte und den Restfehler.
     pub fn loesen(&self, f: &U, u: &mut U, genau: f64, hoechstens: usize) -> (usize, f64) {
+        let mut klein = self.holen(u);
+        let erg = self.cg(&self.holen(f), &mut klein, genau, hoechstens);
+        self.stufen[0].voll.iter().zip(klein).for_each(|(k, x)| u[*k as usize] = x);
+        erg
+    }
+
+    fn cg(&self, f: &U, u: &mut U, genau: f64, hoechstens: usize) -> (usize, f64) {
         let st = &self.stufen[0];
         let mut t = vec![[0.0f32; 3]; f.len()];
         st.mal(&self.bl, u, &mut t);
@@ -437,9 +468,9 @@ impl Loeser {
     /// Verformungsenergie je Element bei Steifigkeit 1: uᵀ K₀ u
     pub fn energie(&self, u: &U) -> Vec<f32> {
         let st = &self.stufen[0];
-        let v = ecken(st.n);
+        let u = self.holen(u);
         st.el.iter().map(|(k, _)| {
-            let w: [f32; 24] = std::array::from_fn(|i| u[*k as usize + v[i / 3]][i % 3]);
+            let w: [f32; 24] = std::array::from_fn(|i| u[ecke(k, i / 3)][i % 3]);
             let mut r = [0.0f32; 24];
             for i in 0..24 {
                 for j in 0..24 {

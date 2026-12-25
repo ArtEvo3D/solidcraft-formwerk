@@ -1,9 +1,10 @@
 # Formwerk
 
-SolidCraft-Plugin für Leichtbau mit zwei Werkzeugen:
+SolidCraft-Plugin für Leichtbau mit drei Werkzeugen:
 
 - **Generatives Design:** Du gibst Befestigungen und Kräfte an, das Plugin lässt nur dort Material
   stehen, wo es die Kräfte trägt.
+- **Lager verbinden:** Du zeichnest nur die Lager und was im Weg ist, das Plugin baut das Teil dazwischen.
 - **Gitter:** Das Innere eines Bauteils wird durch ein Gitter ersetzt (Gyroid, Waben, Stäbe, Voronoi …).
 
 ## Einrichten
@@ -25,8 +26,8 @@ Einstellungen > Plugins > „Install plugin…“ und `formwerk.zip` wählen. So
 
 Tipps
 
-- **„Letzte Form ändern“** öffnet den Dialog wieder mit allen Einstellungen und angeklickten Flächen vom
-  letzten Mal. Nur noch ändern, was anders sein soll, und neu rechnen. Die alte Form wird nur
+- **„Letzte Form ändern“** öffnet den Dialog wieder mit allen Einstellungen und allem Angeklickten vom
+  letzten Mal, auch bei „Lager verbinden“. Nur noch ändern, was anders sein soll, und neu rechnen. Die alte Form wird nur
   ausgeblendet, zum Vergleichen kannst du sie wieder einblenden.
 - Zuerst „Grob“ probieren, dann „Mittel“ oder „Fein“.
 - Klobig? Weniger Material und kleinere Strebendicke. Zu zart? Umgekehrt.
@@ -37,6 +38,25 @@ Tipps
   „ablage“ enthält nur das letzte Ergebnis.
 - Verformung und Reserve sind **Richtwerte** aus einem Würfelmodell: fest eingespannt, ohne Schichthaftung,
   Kerben, Dauerlast oder Knicken. Für alles, wovon Sicherheit abhängt, richtig nachrechnen und testen.
+
+## Lager verbinden
+
+Wenn du keinen Bauraum hast oder zeichnen willst, zum Beispiel für eine Motorradschwinge.
+
+1. **Lager zeichnen:** je Bohrung ein Vollzylinder, so dick wie das Loch und so breit wie das Lager.
+   Sie werden im fertigen Teil zu Bohrungen mit Ring außen herum.
+2. **Hindernis zeichnen** oder einfügen, zum Beispiel das Rad. Darum wird herumgebaut.
+3. „Lager verbinden“ öffnen, die festen Lager, das Hindernis und das Lager mit der Kraft anklicken.
+4. Kraft ungefähr eintragen, Material wählen (wenig, mittel, viel oder Gramm) und rechnen.
+
+- Den Platz außen herum sucht sich das Plugin selbst. Wird es zu ausladend, „Platz ringsum“ vorgeben.
+- Ein Lager, das keine Kraft abbekommt, wird trotzdem mit einer Strebe verbunden.
+- **„Kraft kommt aus“:** Für Halterungen „Allen Richtungen“ wählen, dann werden alle Beine kräftig. Mit nur einer
+  Richtung wird dick, was diese Kraft trägt, und der Rest bleibt dünn.
+- **Symmetrie:** geht in jeder Richtung, in der die Lager selbst spiegelgleich liegen.
+- Noch zu massiv? Material „Wenig“, dünnere „Wand um die Lager“ und kleinere Strebendicke.
+- Feste Lager gelten als starr. Bei einer echten Schwinge dreht sich das Teil im Rahmenlager, und das
+  Federbein hält dagegen: Dessen Aufnahme gehört deshalb als weiteres festes Lager dazu.
 
 ## Gitter
 

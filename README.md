@@ -1,9 +1,11 @@
 # Formwerk: Generative Design & Lattices for SolidCraft
 
-A SolidCraft plugin for lightweight parts, with two tools:
+A SolidCraft plugin for lightweight parts, with three tools:
 
 - **Generative Design:** you give the design space, the fixed faces and the forces. The plugin keeps
   material only where it carries the load (topology optimisation).
+- **Connect Bearings:** you only draw the bearings and what is in the way. The plugin builds the part between
+  them.
 - **Lattice:** replaces the inside of a part with a lattice (gyroid, honeycomb, struts, Voronoi and more),
   with or without a solid skin.
 
@@ -52,6 +54,25 @@ Do not use the result for anything safety-relevant without a proper analysis and
 - **Convert to solid body** works up to 200,000 triangles and takes a while.
 - With a closed skin, resin or powder stays trapped inside. Leave faces open for those processes.
 - Small surface marks can remain where struts meet a rim, mostly with a rim below 3 mm or on Coarse.
+
+## Connect Bearings
+
+For parts where you have no design space, for example a motorcycle swingarm.
+
+1. **Draw the bearings:** one solid cylinder per bore, as thick as the hole and as wide as the bearing. They
+   become bores with a ring around them.
+2. **Draw or insert the obstacle**, for example the wheel. The part grows around it.
+3. Open **Connect Bearings** and pick the fixed bearings, the obstacle and the bearing that takes the force.
+4. Enter a rough force, choose the amount of material (little, medium, much or grams) and compute.
+
+- The plugin finds the space around the bearings on its own. If the part spreads too far, set **Room around**.
+- A bearing that carries no load is still connected with a strut.
+- **Force comes from:** pick "All directions" for brackets, then every leg becomes strong. With a single direction
+  only the legs that carry it get thick.
+- **Symmetry** works in every direction in which the bearings themselves are mirrored.
+- Still too bulky? Use little material, a thinner wall around the bearings and thinner struts.
+- Fixed bearings are treated as rigid. A real swingarm turns in its frame bearing and the shock absorber holds
+  it, so add the shock mount as another fixed bearing.
 
 ## Lattice
 

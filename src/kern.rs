@@ -328,7 +328,22 @@ impl Raster {
         let [nx, ny, nz] = self.n;
         let mut d = vec![f32::MAX; self.anzahl()];
         let mut wer = vec![u16::MAX; self.anzahl()];
-        for (t, e) in tri.iter().enumerate() {
+        // Große schräge Dreiecke stückweise: ihr Kasten wäre sonst fast der ganze Raum
+        let mut offen: Vec<(usize, [V; 3])> = tri.iter().copied().enumerate().rev().collect();
+        while let Some((t, s)) = offen.pop() {
+            let zellen: f32 = (0..3).map(|k| {
+                let (lo, hi) = (s[0][k].min(s[1][k]).min(s[2][k]), s[0][k].max(s[1][k]).max(s[2][k]));
+                (hi - lo) / self.h + 2.0
+            }).product();
+            if zellen > 200_000.0 {
+                let lang = |i: usize| { let v = sub(s[(i + 1) % 3], s[i]); dot(v, v) };
+                let i = (0..3).max_by(|a, b| lang(*a).total_cmp(&lang(*b))).unwrap_or(0);
+                let (a, b, c) = (s[i], s[(i + 1) % 3], s[(i + 2) % 3]);
+                let m = [0, 1, 2].map(|k| 0.5 * (a[k] + b[k]));
+                offen.extend([(t, [a, m, c]), (t, [m, b, c])]);
+                continue;
+            }
+            let (e, ganz) = (&s, &tri[t]);
             let g = |k: usize| {
                 let lo = e[0][k].min(e[1][k]).min(e[2][k]);
                 let hi = e[0][k].max(e[1][k]).max(e[2][k]);
@@ -340,7 +355,7 @@ impl Raster {
                 for j in g(1) {
                     for i in g(0) {
                         let z = i + nx * (j + ny * k);
-                        let q = punkt_dreieck(self.ort(i, j, k), e);
+                        let q = punkt_dreieck(self.ort(i, j, k), ganz);
                         if q < d[z] {
                             d[z] = q;
                             wer[z] = t as u16;

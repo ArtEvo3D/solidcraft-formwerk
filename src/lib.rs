@@ -17,6 +17,7 @@ mod fem;
 mod form;
 mod gitter;
 mod kern;
+mod verbinden;
 
 wit_bindgen::generate!({ path: "wit", world: "formwerk" });
 
@@ -27,6 +28,7 @@ use exports::craft::plugin::entry::Guest;
 use form::{Formauftrag, Last};
 use gitter::{Art, Gitter, V};
 use kern::Netz;
+use verbinden::{Lager, Menge, Zylinder};
 use serde_json::{Value, json};
 use std::fmt::Write;
 
@@ -60,9 +62,12 @@ fn naechste_flaechen(koerper: &str, pts: &[V]) -> Result<Vec<(f64, String)>, Plu
     Ok(out)
 }
 
-fn netz_lesen(koerper: &str) -> Result<Netz, PluginError> {
+fn netz_lesen(koerper: &str) -> Result<Netz, PluginError> { netz_lesen_grob(koerper, "koerper", &[0.02, 0.05, 0.12, 0.3]) }
+
+/// Nimmt die erste Toleranz, mit der ein geschlossenes Netz herauskommt, das nicht zu groß ist.
+fn netz_lesen_grob(koerper: &str, feld: &str, toleranzen: &[f64]) -> Result<Netz, PluginError> {
     let mut letzter = None;
-    for tol in [0.02, 0.05, 0.12, 0.3] {
+    for tol in toleranzen {
         match run("model.mesh", json!({"body": koerper, "tolerance": tol})) {
             Ok(m) => {
                 let p: Option<Vec<V>> = m["positions"].as_array().into_iter().flatten().map(v3).collect();
@@ -74,7 +79,7 @@ fn netz_lesen(koerper: &str) -> Result<Netz, PluginError> {
                     if n.volumen() < 0.0 {
                         n.umdrehen();
                     }
-                    if n.geschlossen() {
+                    if n.geschlossen() && n.d.len() < usize::from(u16::MAX) {
                         return Ok(n);
                     }
                 }
@@ -82,7 +87,7 @@ fn netz_lesen(koerper: &str) -> Result<Netz, PluginError> {
             Err(e) => letzter = Some(e),
         }
     }
-    Err(letzter.unwrap_or_else(|| fehler("koerper", tx!("Die Oberfläche dieses Körpers ist nicht geschlossen. Bitte einen Volumenkörper wählen.", "The surface of this body is not closed. Please pick a solid body."))))
+    Err(letzter.unwrap_or_else(|| fehler(feld, tx!("Die Oberfläche dieses Körpers ist nicht geschlossen. Bitte einen Volumenkörper wählen.", "The surface of this body is not closed. Please pick a solid body."))))
 }
 
 /// Die Dreiecke der angeklickten Flächen, sortiert.
@@ -171,16 +176,21 @@ fn teil_lesen(p: &Value) -> Result<(String, Netz), PluginError> {
     };
     control::progress(0.02, &tx!("Bauteil lesen", "Reading the part"));
     let teil = netz_lesen(koerper)?;
-    // Das Netz steht in Koordinaten der Komponente; verschobene Komponenten erkennen
-    let probe: Vec<V> = teil.p.iter().step_by(teil.p.len() / 40 + 1).copied().collect();
-    if naechste_flaechen(koerper, &probe)?.iter().any(|x| x.0.abs() > 0.01) {
-        return Err(fehler("koerper", tx!("Der Körper liegt in einer verschobenen Komponente. Das geht nur in der unverschobenen Lage.", "The body is in a moved component. This only works in its original position.")));
-    }
+    lage_pruefen(koerper, &teil, "koerper", 0.01)?;
     Ok((koerper.to_string(), teil))
 }
 
+/// Das Netz steht in Koordinaten der Komponente; verschobene Komponenten erkennen
+fn lage_pruefen(koerper: &str, teil: &Netz, feld: &str, genau: f64) -> Result<(), PluginError> {
+    let probe: Vec<V> = teil.p.iter().step_by(teil.p.len() / 40 + 1).copied().collect();
+    if naechste_flaechen(koerper, &probe)?.iter().any(|x| x.0.abs() > genau) {
+        return Err(fehler(feld, tx!("Der Körper liegt in einer verschobenen Komponente. Das geht nur in der unverschobenen Lage.", "The body is in a moved component. This only works in its original position.")));
+    }
+    Ok(())
+}
+
 /// Legt das Ergebnis im Ordner ab und öffnet den Dialog zum Einfügen.
-fn ablegen(p: &Value, netz: &Netz, name: &str, titel: &str, koerper: &str) -> Result<(), PluginError> {
+fn ablegen(p: &Value, netz: &Netz, name: &str, titel: &str, koerper: &str, ausblenden: bool) -> Result<(), PluginError> {
     control::progress(0.96, &tx!("Ergebnis ablegen", "Saving the result"));
     // Immer dieselben Dateinamen: der Entwurf behält das Netz selbst, der Ordner läuft nicht voll
     let (kopf, dateien) = netz.gltf(name, "formwerk");
@@ -193,17 +203,29 @@ fn ablegen(p: &Value, netz: &Netz, name: &str, titel: &str, koerper: &str) -> Re
     // (dort gibt es keine Fenster, und die Anfrage würde den Lauf abbrechen).
     if p["danach_einfuegen"] != false {
         forms::open("einfuegen", &json!({
-            "name": titel, "original": koerper, "ausblenden": true, "volumenkoerper": false
+            "name": titel, "original": koerper, "ausblenden": ausblenden, "volumenkoerper": false
         }).to_string())?;
     }
     Ok(())
 }
 
-/// Werkstoffe: Name, E-Modul (MPa), Festigkeit (MPa, gedruckt eher vorsichtig)
-const STOFFE: [(&str, f32, f32); 7] = [
-    ("pla", 2800.0, 40.0), ("petg", 1900.0, 35.0), ("abs", 1900.0, 30.0), ("nylon", 1400.0, 35.0),
-    ("alu", 70_000.0, 200.0), ("stahl", 210_000.0, 235.0), ("titan", 114_000.0, 830.0),
+/// Werkstoffe: Name, E-Modul (MPa), Festigkeit (MPa, gedruckt eher vorsichtig), Dichte (g/cm³)
+const STOFFE: [(&str, f32, f32, f32); 7] = [
+    ("pla", 2800.0, 40.0, 1.24), ("petg", 1900.0, 35.0, 1.27), ("abs", 1900.0, 30.0, 1.05), ("nylon", 1400.0, 35.0, 1.13),
+    ("alu", 70_000.0, 200.0, 2.7), ("stahl", 210_000.0, 235.0, 7.85), ("titan", 114_000.0, 830.0, 4.43),
 ];
+
+fn stoff_aus(p: &Value) -> &'static (&'static str, f32, f32, f32) {
+    STOFFE.iter().find(|s| Some(s.0) == p["werkstoff"].as_str()).unwrap_or(&STOFFE[0])
+}
+
+/// „gibt 0,3 mm nach, Reserve 4,5-fach“
+fn zustand(weg: f32, reserve: f32) -> String {
+    let komma = |x: f32| if cfg!(feature = "englisch") { x.to_string() } else { x.to_string().replace('.', ",") };
+    let rund = |x: f32, n: f32| (x * n).round() / n;
+    tx!("gibt {} mm nach, Reserve {}-fach", "gives {} mm, reserve {}x", komma(rund(weg, 100.0)),
+        if reserve > 99.0 { tx!("über 99", "over 99") } else { komma(rund(reserve, 10.0)) })
+}
 
 fn formen(p: &Value) -> Result<String, PluginError> {
     let zahl = |n: &str, sonst: f32| p[n].as_f64().map_or(sonst, |x| x as f32);
@@ -235,26 +257,23 @@ fn formen(p: &Value) -> Result<String, PluginError> {
         }
         lasten.push(Last { flaechen: an, kraft });
     }
-    let stoff = STOFFE.iter().find(|s| Some(s.0) == p["werkstoff"].as_str()).unwrap_or(&STOFFE[0]);
+    let stoff = stoff_aus(p);
     let (elemente, runden) = match p["genauigkeit"].as_str() { Some("grob") => (18_000, 30), Some("fein") => (130_000, 50), _ => (50_000, 42) };
     let a = Formauftrag {
         fest, lasten, halten: wahl("halten")?, rand: zahl("rand", 4.0), anteil: zahl("material", 30.0) / 100.0,
         dicke: zahl("mindestdicke", 6.0), gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true),
-        elemente, runden, e_modul: stoff.1,
+        elemente, runden, e_modul: stoff.1, leer: (form::LEER, form::LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3),
     };
     let f = a.bauen(&teil, |t, was| control::progress(t, was)).map_err(|e| fehler("material", e))?;
     let anteil = 100.0 * f.netz.volumen() / teil.volumen();
     let weg = f.werte.iter().map(|w| w.0).fold(0.0, f32::max);
     let druck = f.werte.iter().map(|w| w.1).fold(0.0, f32::max);
     let reserve = stoff.2 / druck.max(1e-6);
-    let rund = |x: f32, n: f32| (x * n).round() / n;
-    let komma = |x: f32| if cfg!(feature = "englisch") { x.to_string() } else { x.to_string().replace('.', ",") };
     // Für „Letzte Form ändern“
     user_storage::set("form", &p.to_string())?;
+    user_storage::set("werkzeug", "\"form\"")?;
     ablegen(p, &f.netz, &tx!("Form {koerper}", "Shape {koerper}"),
-        &tx!("Form {koerper} ({anteil:.0} % Material, gibt {} mm nach, Reserve {}-fach)",
-            "Shape {koerper} ({anteil:.0} % material, gives {} mm, reserve {}x)",
-            komma(rund(weg, 100.0)), if reserve > 99.0 { tx!("über 99", "over 99") } else { komma(rund(reserve, 10.0)) }), &koerper)?;
+        &tx!("Form {koerper} ({anteil:.0} % Material, {})", "Shape {koerper} ({anteil:.0} % material, {})", zustand(weg, reserve)), &koerper, true)?;
     Ok(json!({
         "material_prozent": (anteil * 10.0).round() / 10.0,
         "verformung_mm": f.werte.iter().map(|w| w.0).collect::<Vec<_>>(),
@@ -265,13 +284,145 @@ fn formen(p: &Value) -> Result<String, PluginError> {
     }).to_string())
 }
 
-/// Öffnet „Generatives Design“ mit allem, was beim letzten Mal eingestellt war.
+fn name_von(wahl: &Value) -> Option<&str> { wahl["body"].as_str().or(wahl["name"].as_str()) }
+
+/// Ein angeklicktes Lager: rund, wenn der ganze Körper ein Bolzen ist.
+fn lager_lesen(name: &str, feld: &str) -> Result<Lager, PluginError> {
+    let netz = netz_lesen_grob(name, feld, &[0.02, 0.05, 0.12, 0.3])?;
+    lage_pruefen(name, &netz, feld, 0.01)?;
+    let liste = run("model.faces", json!({"body": name}))?;
+    let runde: Vec<(V, V, f32)> = liste["faces"].as_array().into_iter().flatten()
+        .filter_map(|f| { let z = &f["cylinder"]; Some((v3(&z["axis"])?, v3(&z["origin"])?, z["radius"].as_f64()? as f32)) }).collect();
+    let rund = Zylinder::erkennen(&netz, &runde);
+    Ok(Lager { name: name.to_string(), netz, rund })
+}
+
+/// Lager verbinden: generatives Design ohne gezeichneten Bauraum.
+fn verbinden_eintrag(p: &Value) -> Result<String, PluginError> {
+    let zahl = |n: &str, sonst: f32| p[n].as_f64().map_or(sonst, |x| x as f32);
+    control::progress(0.01, &tx!("Lager lesen", "Reading the bearings"));
+    let mut lager: Vec<Lager> = Vec::new();
+    let mut waehlen = |feld: &str| -> Result<Vec<usize>, PluginError> {
+        let mut aus = Vec::new();
+        for name in p[feld].as_array().into_iter().flatten().filter_map(name_von) {
+            let i = match lager.iter().position(|l| l.name == name) {
+                Some(i) => i,
+                None => { lager.push(lager_lesen(name, feld)?); lager.len() - 1 }
+            };
+            if !aus.contains(&i) {
+                aus.push(i);
+            }
+        }
+        Ok(aus)
+    };
+    let fest = waehlen("fest")?;
+    if fest.is_empty() {
+        return Err(fehler("fest", tx!("Bitte die Lager anklicken, die festsitzen, bei einer Schwinge zum Beispiel die am Rahmen.", "Please pick the bearings that are held in place, for a swingarm the ones on the frame.")));
+    }
+    let mut lasten = Vec::new();
+    for i in 1..=p["lastfaelle"].as_str().and_then(|x| x.parse().ok()).unwrap_or(1usize).clamp(1, 4) {
+        let f = |n: &str| if i == 1 { n.to_string() } else { format!("{n}_{i}") };
+        let mut an = waehlen(&f("last"))?;
+        if an.is_empty() && i > 1 {
+            an = waehlen("last")?;
+        }
+        if an.is_empty() {
+            return Err(fehler("last", tx!("Bitte das Lager anklicken, an dem die Kraft zieht, bei einer Schwinge das am Rad.", "Please pick the bearing the force acts on, for a swingarm the one on the wheel.")));
+        }
+        if an.iter().any(|x| fest.contains(x)) {
+            return Err(fehler(&f("last"), tx!("Dieses Lager ist schon als fest gewählt. Dort kann keine Kraft wirken.", "This bearing is already picked as fixed. No force can act there.")));
+        }
+        let kraft = ["x", "y", "z"].map(|a| zahl(&f(&format!("kraft_{a}")), 0.0));
+        if kraft == [0.0; 3] {
+            return Err(fehler(&f("kraft_z"), tx!("Diese Kraft ist null. Mindestens eine Richtung ausfüllen.", "This force is zero. Fill in at least one direction.")));
+        }
+        lasten.push((an, kraft));
+    }
+    let mut gewollt = lasten.len();
+    if p["richtung"] == "alle" {
+        // Jede Kraft einmal längs, einmal quer, einmal hoch: das Teil hält sie dann aus jeder Richtung
+        lasten = lasten.into_iter().flat_map(|(an, k)| {
+            let staerke = kern::dot(k, k).sqrt();
+            (0..3).map(move |a| { let mut q = [0.0; 3]; q[a] = staerke; (an.clone(), q) })
+        }).collect();
+        // Mehrere Kräfte an denselben Lagern: nur die stärkste zählt
+        let mut kurz: Vec<(Vec<usize>, V)> = Vec::new();
+        for (an, k) in lasten {
+            match kurz.iter_mut().find(|x| x.0 == an && (0..3).all(|a| (x.1[a] == 0.0) == (k[a] == 0.0))) {
+                Some(x) => (0..3).for_each(|a| x.1[a] = x.1[a].max(k[a])),
+                None => kurz.push((an, k)),
+            }
+        }
+        lasten = kurz;
+        gewollt = lasten.len();
+    } else if p["richtung"] != "nur" {
+        // Quer zur ersten Kraft, möglichst entlang der Achse des Lagers
+        let (an, k) = lasten[0].clone();
+        let staerke = lasten.iter().map(|l| kern::dot(l.1, l.1).sqrt()).fold(0.0, f32::max);
+        let kk = kern::dot(k, k);
+        let quer = lager[an[0]].rund.map(|z| z.a).into_iter().chain([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]).find_map(|a| {
+            let t = kern::dot(a, k) / kk;
+            let q = [0, 1, 2].map(|i| a[i] - t * k[i]);
+            let l = kern::dot(q, q).sqrt();
+            (l > 0.5).then(|| q.map(|x| 0.3 * staerke * x / l))
+        });
+        lasten.extend(quer.map(|q| (an, q)));
+    }
+    let mut hindernisse = Vec::new();
+    for name in p["hindernis"].as_array().into_iter().flatten().filter_map(name_von) {
+        if lager.iter().any(|l| l.name == name) {
+            return Err(fehler("hindernis", tx!("„{name}“ ist schon als Lager gewählt.", "“{name}” is already picked as a bearing.")));
+        }
+        let n = netz_lesen_grob(name, "hindernis", &[0.1, 0.3, 1.0])?;
+        lage_pruefen(name, &n, "hindernis", 0.02)?;
+        hindernisse.push(n);
+    }
+    let stoff = stoff_aus(p);
+    let menge = match p["menge"].as_str() {
+        Some("wenig") => Menge::Streben(0.6),
+        Some("viel") => Menge::Streben(1.6),
+        Some("gramm") => Menge::Volumen(zahl("gramm", 100.0) / stoff.3 * 1000.0),
+        _ => Menge::Streben(1.0),
+    };
+    let (elemente, runden) = match p["genauigkeit"].as_str() { Some("grob") => (16_000, 24), Some("fein") => (80_000, 36), _ => (40_000, 30) };
+    let erstes = lager[fest[0]].name.clone();
+    let a = verbinden::Auftrag {
+        lager, fest, lasten, hindernisse, abstand: zahl("abstand", 3.0), rand: zahl("rand", 4.0), dicke: zahl("mindestdicke", 6.0),
+        menge, zugang: p["zugang"] != false, eben: p["eben"] != false,
+        gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true), platz: zahl("platz", 0.0), elemente, runden, e_modul: stoff.1,
+    };
+    let f = a.bauen(|t, was| control::progress(t, was)).map_err(|e| fehler("fest", e))?;
+    let gramm = f.netz.volumen() as f32 / 1000.0 * stoff.3;
+    let weg = f.werte.iter().take(gewollt).map(|w| w.0).fold(0.0, f32::max);
+    let reserve = stoff.2 / f.werte.iter().map(|w| w.1).fold(0.0, f32::max).max(1e-6);
+    user_storage::set("form", &p.to_string())?;
+    user_storage::set("werkzeug", "\"verbinden\"")?;
+    ablegen(p, &f.netz, &tx!("Verbindung", "Connection"),
+        &tx!("Verbindung ({gramm:.0} g, {})", "Connection ({gramm:.0} g, {})", zustand(weg, reserve)), &erstes, false)?;
+    Ok(json!({
+        "gramm": (gramm * 10.0).round() / 10.0,
+        "verformung_mm": f.werte.iter().map(|w| w.0).collect::<Vec<_>>(),
+        "spannung_mpa": f.werte.iter().map(|w| w.1).collect::<Vec<_>>(),
+        "reserve": reserve,
+        "runde_lager": a.lager.iter().filter(|l| l.rund.is_some()).count(),
+        "wuerfel_mm": f.schritt, "dreiecke": f.netz.d.len(), "lose_teile": f.lose, "cg": f.cg
+    }).to_string())
+}
+
+/// Öffnet „Generatives Design“ oder „Lager verbinden“ mit allem, was beim letzten Mal eingestellt war.
 fn wieder() -> Result<String, PluginError> {
     let Some(letzte) = user_storage::get("form")? else {
-        return Err(PluginError::Unsupported(tx!("Es gibt noch keine letzte Form. Bitte zuerst „Generatives Design“ benutzen.", "There is no last shape yet. Please use Generative Design first.")));
+        return Err(PluginError::Unsupported(tx!("Es gibt noch keine letzte Form. Bitte zuerst „Generatives Design“ oder „Lager verbinden“ benutzen.", "There is no last shape yet. Please use Generative Design or Connect Bearings first.")));
     };
-    let p: Value = serde_json::from_str(&letzte).unwrap_or(Value::Null);
-    let koerper = p["koerper"][0]["body"].as_str().unwrap_or("");
+    let mut p: Value = serde_json::from_str(&letzte).unwrap_or(Value::Null);
+    // Feld aus 0.4.0, heißt jetzt „Kraft kommt aus“
+    if let Some(false) = p.as_object_mut().and_then(|o| o.remove("seitlich")).and_then(|x| x.as_bool()) {
+        p["richtung"] = json!("nur");
+    }
+    let letzte = p.to_string();
+    let werkzeug = user_storage::get("werkzeug")?.is_some_and(|w| w.contains("verbinden"));
+    let werkzeug = if werkzeug { "verbinden" } else { "form" };
+    let koerper = name_von(&p[if werkzeug == "form" { "koerper" } else { "fest" }][0]).unwrap_or("");
     // Der Bauraum ist nach dem Einfügen ausgeblendet; zum Ändern muss er wieder zu sehen sein
     run("browser.visibility", json!({"visible": true, "items": [koerper]})).map_err(|_| PluginError::Unsupported(
         tx!("Der Körper „{koerper}“ der letzten Form ist nicht in diesem Entwurf. Bitte den passenden Entwurf öffnen.", "The body “{koerper}” of the last shape is not in this design. Please open the matching design.")
@@ -285,9 +436,9 @@ fn wieder() -> Result<String, PluginError> {
     }
     // Skripte haben keine Fenster; sie bekommen die Einstellungen zurück
     if p["danach_einfuegen"] == false {
-        return Ok(json!({"koerper": koerper, "einstellungen": p}).to_string());
+        return Ok(json!({"koerper": koerper, "werkzeug": werkzeug, "einstellungen": p}).to_string());
     }
-    forms::open("form", &letzte)?;
+    forms::open(werkzeug, &letzte)?;
     Ok(json!({"koerper": koerper}).to_string())
 }
 
@@ -353,7 +504,7 @@ fn bauen(p: &Value) -> Result<String, PluginError> {
     let e = a.bauen(&teil, h, |f, t| control::progress(f, t)).map_err(|e| fehler("staerke", e))?;
     let anteil = 100.0 * e.netz.volumen() / teil.volumen();
     let name = tx!("Gitter {koerper}", "Lattice {koerper}");
-    ablegen(p, &e.netz, &name, &tx!("{name} ({anteil:.0} % Material)", "{name} ({anteil:.0} % material)"), koerper)?;
+    ablegen(p, &e.netz, &name, &tx!("{name} ({anteil:.0} % Material)", "{name} ({anteil:.0} % material)"), koerper, true)?;
     Ok(json!({
         "material_prozent": (anteil * 10.0).round() / 10.0,
         "dreiecke": e.netz.d.len(),
@@ -366,7 +517,7 @@ fn einfuegen(p: &Value) -> Result<String, PluginError> {
     let r = run("file.insert_mesh", json!({"path": format!("grant:{ABLAGE}/formwerk.gltf"), "up": "z"}))
         .map_err(|e| match e {
             PluginError::CommandFailed(f) if f.reason.contains("os error 2") =>
-                fehler("name", tx!("Es ist noch nichts gerechnet. Bitte zuerst „Gitter“ oder „Generatives Design“ ausführen.", "Nothing has been computed yet. Please run Lattice or Generative Design first.")),
+                fehler("name", tx!("Es ist noch nichts gerechnet. Bitte zuerst „Gitter“, „Generatives Design“ oder „Lager verbinden“ ausführen.", "Nothing has been computed yet. Please run Lattice, Generative Design or Connect Bearings first.")),
             e => e,
         })?;
     let mut koerper = r["bodies"][0].as_str().unwrap_or("").to_string();
@@ -394,6 +545,7 @@ impl Guest for Plugin {
         match eintrag.as_str() {
             "einfuegen" => einfuegen(&p),
             "form" => formen(&p),
+            "verbinden" => verbinden_eintrag(&p),
             "wieder" => wieder(),
             _ => bauen(&p),
         }

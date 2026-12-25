@@ -21,7 +21,12 @@ def pfeil_runter(f):
 # Stift: rechts unten ueber dem Halter
 stift = (pfad('M 34 60 L 37 48 L 53 32 L 62 41 L 46 57 Z', HELL, DUNKEL, 2.5)
          + pfad('M 34 60 L 36 52 L 42 58 Z', DUNKEL) + pfad('M 49 36 L 58 45', 'none', DUNKEL, 2.5))
+def verbindung():
+    return (kreis(46, 44, 14, DUNKEL) + kreis(46, 44, 11.5, HELL)
+            + pfad('M 12 50 C 6 22 26 6 52 12', 'none', TIEF, 11) + pfad('M 12 50 C 6 22 26 6 52 12', 'none', BLAU, 7.5)
+            + ''.join(kreis(x, y, 10, TIEF) + kreis(x, y, 8, BLAU) + kreis(x, y, 4.5, DUNKEL) + kreis(x, y, 3, HELL) for x, y in ((12, 50), (52, 12))))
 icons = {
+    'verbinden': verbindung(),
     'form': block + halter(),
     'wieder': halter() + stift,
     'gitter': block + gitter(14, 14, 36),

@@ -1,9 +1,9 @@
 {
  "id": "formwerk",
  "name": "Formwerk",
- "version": "0.3.1",
+ "version": "0.4.2",
  "min_host_version": "0.70.0",
- "description": "Leichtbau: generatives Design nach Kräften und Befestigungen sowie Gitter im Bauteil (Gyroid, Waben, Stabgitter, Voronoi) mit fester Außenhaut.",
+ "description": "Leichtbau: generatives Design nach Kräften und Befestigungen, Lager um Hindernisse herum verbinden sowie Gitter im Bauteil (Gyroid, Waben, Stabgitter, Voronoi) mit fester Außenhaut.",
  "capabilities": [
   "commands@0.2",
   "forms@0.1",
@@ -447,12 +447,491 @@
     }
    },
    {
+    "name": "verbinden",
+    "effect": "edit",
+    "job": true,
+    "input_schema": {
+     "type": "object",
+     "title": "Lager verbinden",
+     "description": "Verbindet Lager mit einem tragenden Teil, das um Hindernisse herum wächst. Einen Bauraum braucht es nicht",
+     "x-solidcraft-icon": "icons/verbinden.svg",
+     "x-solidcraft-field-order": "declared",
+     "x-solidcraft-sections": "collapsible",
+     "x-solidcraft-submit-label": "Verbindung rechnen",
+     "required": [
+      "fest",
+      "last"
+     ],
+     "properties": {
+      "fest": {
+       "type": "array",
+       "title": "Feste Lager",
+       "description": "Körper, die im Teil zu Bohrungen werden und festsitzen, zum Beispiel am Rahmen",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "body"
+        ]
+       },
+       "minItems": 1
+      },
+      "hindernis": {
+       "type": "array",
+       "title": "Im Weg",
+       "description": "Vorhandene Teile, um die herum gebaut wird, zum Beispiel das Rad. Darf leer bleiben",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "body"
+        ]
+       }
+      },
+      "last": {
+       "type": "array",
+       "title": "Kraft an Lager",
+       "description": "Zum Beispiel das Lager am Rad",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "body"
+        ]
+       },
+       "minItems": 1,
+       "x-solidcraft-section": "Kräfte"
+      },
+      "kraft_x": {
+       "type": "number",
+       "title": "Kraft X (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000
+      },
+      "kraft_y": {
+       "type": "number",
+       "title": "Kraft Y (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000
+      },
+      "kraft_z": {
+       "type": "number",
+       "title": "Kraft Z (N)",
+       "default": 500,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "description": "Plus = nach oben. 10 N sind etwa 1 kg"
+      },
+      "lastfaelle": {
+       "type": "string",
+       "title": "Anzahl Kräfte",
+       "description": "Das Teil muss jede Kraft einzeln aushalten",
+       "default": "1",
+       "oneOf": [
+        {
+         "const": "1",
+         "title": "Eine"
+        },
+        {
+         "const": "2",
+         "title": "Zwei"
+        },
+        {
+         "const": "3",
+         "title": "Drei"
+        },
+        {
+         "const": "4",
+         "title": "Vier"
+        }
+       ]
+      },
+      "last_2": {
+       "type": "array",
+       "title": "Kraft 2 an Lager",
+       "description": "Leer lassen = dieselben Lager wie bei der ersten Kraft",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "body"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "2",
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_x_2": {
+       "type": "number",
+       "title": "Kraft 2 X (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "2",
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_y_2": {
+       "type": "number",
+       "title": "Kraft 2 Y (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "2",
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_z_2": {
+       "type": "number",
+       "title": "Kraft 2 Z (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "2",
+         "3",
+         "4"
+        ]
+       }
+      },
+      "last_3": {
+       "type": "array",
+       "title": "Kraft 3 an Lager",
+       "description": "Leer lassen = dieselben Lager wie bei der ersten Kraft",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "body"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_x_3": {
+       "type": "number",
+       "title": "Kraft 3 X (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_y_3": {
+       "type": "number",
+       "title": "Kraft 3 Y (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "3",
+         "4"
+        ]
+       }
+      },
+      "kraft_z_3": {
+       "type": "number",
+       "title": "Kraft 3 Z (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "in": [
+         "3",
+         "4"
+        ]
+       }
+      },
+      "last_4": {
+       "type": "array",
+       "title": "Kraft 4 an Lager",
+       "description": "Leer lassen = dieselben Lager wie bei der ersten Kraft",
+       "maxItems": 20,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "body"
+        ]
+       },
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "eq": "4"
+       }
+      },
+      "kraft_x_4": {
+       "type": "number",
+       "title": "Kraft 4 X (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "eq": "4"
+       }
+      },
+      "kraft_y_4": {
+       "type": "number",
+       "title": "Kraft 4 Y (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "eq": "4"
+       }
+      },
+      "kraft_z_4": {
+       "type": "number",
+       "title": "Kraft 4 Z (N)",
+       "default": 0,
+       "minimum": -1000000,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "lastfaelle",
+        "eq": "4"
+       }
+      },
+      "richtung": {
+       "type": "string",
+       "title": "Kraft kommt aus",
+       "description": "Aus allen Richtungen gibt gleichmäßig kräftige Beine, zum Beispiel für Halterungen",
+       "default": "seite",
+       "oneOf": [
+        {
+         "const": "nur",
+         "title": "Nur dieser Richtung"
+        },
+        {
+         "const": "seite",
+         "title": "Dieser Richtung, etwas von der Seite"
+        },
+        {
+         "const": "alle",
+         "title": "Allen Richtungen"
+        }
+       ]
+      },
+      "menge": {
+       "type": "string",
+       "title": "Material",
+       "default": "mittel",
+       "oneOf": [
+        {
+         "const": "wenig",
+         "title": "Wenig"
+        },
+        {
+         "const": "mittel",
+         "title": "Mittel"
+        },
+        {
+         "const": "viel",
+         "title": "Viel"
+        },
+        {
+         "const": "gramm",
+         "title": "Gewicht vorgeben"
+        }
+       ],
+       "x-solidcraft-section": "Form"
+      },
+      "gramm": {
+       "type": "number",
+       "title": "Gewicht (g)",
+       "description": "So schwer darf das Teil im gewählten Werkstoff werden",
+       "default": 100,
+       "minimum": 0.5,
+       "maximum": 1000000,
+       "x-solidcraft-visible-when": {
+        "field": "menge",
+        "eq": "gramm"
+       }
+      },
+      "mindestdicke": {
+       "type": "number",
+       "title": "Strebendicke mindestens",
+       "description": "Ungefährer Wert; größer = wenige dicke Streben",
+       "default": 6,
+       "minimum": 1,
+       "maximum": 200,
+       "unit": "mm"
+      },
+      "rand": {
+       "type": "number",
+       "title": "Wand um die Lager",
+       "description": "So dick ist der Ring um jede Bohrung",
+       "default": 4,
+       "minimum": 0.5,
+       "maximum": 100,
+       "unit": "mm"
+      },
+      "abstand": {
+       "type": "number",
+       "title": "Luft zum Hindernis",
+       "description": "So viel Platz bleibt überall frei",
+       "default": 3,
+       "minimum": 0,
+       "maximum": 200,
+       "unit": "mm"
+      },
+      "gleich_x": {
+       "type": "boolean",
+       "title": "Links und rechts gleich (X)",
+       "default": false
+      },
+      "gleich_y": {
+       "type": "boolean",
+       "title": "Vorn und hinten gleich (Y)",
+       "default": false
+      },
+      "gleich_z": {
+       "type": "boolean",
+       "title": "Oben und unten gleich (Z)",
+       "default": false
+      },
+      "zugang": {
+       "type": "boolean",
+       "title": "Bohrungen zugänglich halten",
+       "description": "Vor und hinter jeder Bohrung bleibt frei, damit die Schraube hineinpasst",
+       "default": true
+      },
+      "eben": {
+       "type": "boolean",
+       "title": "Unten eben lassen",
+       "description": "Nichts wächst unter die festen Lager, wenn sie auf einer gemeinsamen Fläche stehen",
+       "default": true
+      },
+      "platz": {
+       "type": "number",
+       "title": "Platz ringsum",
+       "description": "So weit darf das Teil über die Lager hinausgehen. 0 = automatisch",
+       "default": 0,
+       "minimum": 0,
+       "maximum": 2000,
+       "unit": "mm"
+      },
+      "werkstoff": {
+       "type": "string",
+       "title": "Werkstoff",
+       "description": "Für die Angaben zu Verformung und Reserve, die Form hängt nicht davon ab",
+       "default": "pla",
+       "oneOf": [
+        {
+         "const": "pla",
+         "title": "PLA"
+        },
+        {
+         "const": "petg",
+         "title": "PETG"
+        },
+        {
+         "const": "abs",
+         "title": "ABS / ASA"
+        },
+        {
+         "const": "nylon",
+         "title": "Nylon"
+        },
+        {
+         "const": "alu",
+         "title": "Aluminium"
+        },
+        {
+         "const": "stahl",
+         "title": "Stahl"
+        },
+        {
+         "const": "titan",
+         "title": "Titan"
+        }
+       ],
+       "x-solidcraft-section": "Rechnung"
+      },
+      "genauigkeit": {
+       "type": "string",
+       "title": "Genauigkeit",
+       "default": "mittel",
+       "oneOf": [
+        {
+         "const": "grob",
+         "title": "Grob (zum Probieren)"
+        },
+        {
+         "const": "mittel",
+         "title": "Mittel"
+        },
+        {
+         "const": "fein",
+         "title": "Fein (dauert einige Minuten)"
+        }
+       ]
+      },
+      "danach_einfuegen": {
+       "type": "boolean",
+       "title": "Danach einfügen",
+       "description": "Öffnet nach dem Rechnen den Dialog „Ergebnis einfügen“. Für Skripte ausschalten und den Eintrag einfuegen selbst aufrufen",
+       "default": true
+      }
+     }
+    }
+   },
+   {
     "name": "wieder",
     "effect": "edit",
     "input_schema": {
      "type": "object",
      "title": "Letzte Form ändern",
-     "description": "Öffnet „Generatives Design“ mit den Einstellungen und Flächen vom letzten Mal",
+     "description": "Öffnet das zuletzt benutzte Werkzeug mit allen Einstellungen vom letzten Mal",
      "x-solidcraft-icon": "icons/wieder.svg",
      "x-solidcraft-preview": false,
      "x-solidcraft-submit-label": "Öffnen",

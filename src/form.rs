@@ -35,6 +35,21 @@ pub struct Formauftrag {
     pub runden: usize,
     /// Elastizitätsmodul (MPa)
     pub e_modul: f32,
+    /// Reststeifigkeit leerer Würfel, anfangs und am Ende
+    pub leer: (f32, f32),
+    /// Anfangs so viel mehr Material (Anteil), das bis zur Hälfte der Runden wieder verschwindet:
+    /// erst entstehen durchgehende Wege, dann fällt weg, was wenig trägt
+    pub zuviel: f32,
+    /// Reichweite des Filters in Strebendicken: mehr verhindert dünne Wände
+    pub filter: f32,
+    /// Exponent der Steifigkeit in der ersten Runde und höchstens
+    pub exponent: (f32, f32),
+    /// Höchstens so viele Löserschritte je Runde
+    pub schritte: usize,
+    /// Wie steil Zwischentöne am Ende weggedrückt werden (1 = gar nicht)
+    pub scharf: f32,
+    /// Erlaubter Restfehler des Lösers, anfangs und gegen Ende
+    pub rest: (f64, f64),
 }
 
 pub struct Form {
@@ -49,20 +64,28 @@ pub struct Form {
     pub cg: usize,
 }
 
-const LEER: f32 = 1e-4;
+pub const LEER: f32 = 1e-4;
 
-struct Gitternetz {
-    r: Raster,
+/// Was eine Optimierung liefert: Dichte je Würfel und das weiche Feld im vollen Kasten.
+pub struct Lauf {
+    pub dichte: Vec<f32>,
+    pub feld: Vec<f32>,
+    pub voll: f32,
+    pub cg: usize,
+}
+
+pub struct Gitternetz {
+    pub r: Raster,
     /// Nummern der Würfel im Bauteil (im vollen Kasten)
-    aktiv: Vec<u32>,
+    pub aktiv: Vec<u32>,
     /// Erster Knoten dazu
-    knoten: Vec<u32>,
+    pub knoten: Vec<u32>,
     /// Muss Material bleiben, je Würfel im Bauteil
-    stehen: Vec<bool>,
+    pub stehen: Vec<bool>,
 }
 
 /// Geglättet mit einem Zelt der halben Breite `r` (in Würfeln), Achse für Achse.
-fn zelt(f: &mut Vec<f32>, n: [usize; 3], r: f32) {
+pub fn zelt(f: &mut Vec<f32>, n: [usize; 3], r: f32) {
     let w: Vec<f32> = (0..).map(|i| 1.0 - i as f32 / r).take_while(|w| *w > 0.0).collect();
     let schritt = [1, n[0], n[0] * n[1]];
     let mut aus = vec![0.0f32; f.len()];
@@ -85,7 +108,7 @@ fn zelt(f: &mut Vec<f32>, n: [usize; 3], r: f32) {
 }
 
 /// Weiches Feld aus Werten an Würfelmitten (quadratische B-Splines).
-fn weich(r: &Raster, f: &[f32], p: V) -> f32 {
+pub fn weich(r: &Raster, f: &[f32], p: V) -> f32 {
     let mut ix = [[0usize; 3]; 3];
     let mut w = [[0.0f32; 3]; 3];
     for a in 0..3 {
@@ -190,13 +213,42 @@ impl Formauftrag {
         }
         let mut loeser = Loeser::neu(n, &g.knoten, fest);
         let mut u: Vec<U> = lasten.iter().map(|f| vec![[0.0; 3]; f.len()]).collect();
+        let start = ((self.anteil - bleibt) / (1.0 - bleibt)).clamp(0.02, 1.0);
+        let start = g.stehen.iter().map(|s| if *s { 1.0 } else { start }).collect();
+        let lauf = self.optimieren(&g, &mut loeser, &lasten, &mut u, start, self.anteil * m as f32, &|t, was| melden(0.05 + 0.8 * t, was))?;
+        let (feld, voll, mut cg) = (lauf.feld, lauf.voll, lauf.cg);
+        melden(0.86, &tx!("Glatte Form erzeugen", "Building the smooth shape"));
+        let (netz, lose, grenze) = self.haut(teil, &g, &feld)?;
+        melden(0.92, &tx!("Fertige Form nachrechnen", "Checking the finished shape"));
+        // Nachrechnen mit der fertigen Form: jeder Würfel ist da oder nicht
+        let da: Vec<bool> = g.aktiv.iter().zip(&g.stehen).map(|(i, s)| {
+            let i = *i as usize;
+            *s || weich(&r, &feld, r.ort(i % n[0], i / n[0] % n[1], i / (n[0] * n[1]))) > grenze
+        }).collect();
+        let werte = self.nachrechnen(&g, &mut loeser, &lasten, &mut u, &da, &mut cg);
+        Ok(Form { netz, lose, schritt: r.h, werte, voll, cg })
+    }
+
+    /// Je Lastfall Nachgeben und Spannung, wenn nur die Würfel `da` aus Material sind.
+    pub fn nachrechnen(&self, g: &Gitternetz, loeser: &mut Loeser, lasten: &[U], u: &mut [U], da: &[bool], cg: &mut usize) -> Vec<(f32, f32)> {
+        loeser.setzen(&da.iter().map(|d| if *d { 1.0 } else { self.leer.1 }).collect::<Vec<_>>());
+        lasten.iter().zip(u).map(|(f, u)| {
+            *cg += loeser.loesen(f, u, 2e-3, self.schritte.max(200)).0;
+            (nachgeben(f, u) / (self.e_modul * g.r.h), spannung(g, u, da))
+        }).collect()
+    }
+
+    /// Verteilt `ziel` Würfel Material ab der Startverteilung `x`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn optimieren(&self, g: &Gitternetz, loeser: &mut Loeser, lasten: &[U], u: &mut [U], mut x: Vec<f32>, ziel: f32, melden: &dyn Fn(f32, &str)) -> Result<Lauf, String> {
+        let (r, n, m) = (g.r, g.r.n, g.aktiv.len());
         let mut cg = 0;
 
         // Volles Teil: Maßstab für die Lastfälle
         loeser.setzen(&vec![1.0; m]);
         let mut gewicht = Vec::new();
         let mut voll = 0.0f32;
-        for (f, u) in lasten.iter().zip(&mut u) {
+        for (f, u) in lasten.iter().zip(u.iter_mut()) {
             cg += loeser.loesen(f, u, 1e-3, 200).0;
             let c: f32 = f.iter().zip(u.iter()).map(|(f, u)| f[0] * u[0] + f[1] * u[1] + f[2] * u[2]).sum();
             if !(c > 0.0) {
@@ -207,7 +259,7 @@ impl Formauftrag {
             voll = voll.max(nachgeben(f, u) / (self.e_modul * r.h));
         }
 
-        let radius = (0.7 * self.dicke / r.h).max(1.6);
+        let radius = (self.filter * self.dicke / r.h).max(1.6);
         let voll_raster = |x: &[f32]| {
             let mut f = vec![0.0f32; r.anzahl()];
             g.aktiv.iter().zip(x).for_each(|(i, x)| f[*i as usize] = *x);
@@ -219,19 +271,18 @@ impl Formauftrag {
             g.aktiv.iter().map(|i| f[*i as usize]).collect()
         };
         let summe = filtern(&vec![1.0; m]);
-        let ziel = self.anteil * m as f32;
-        let start = ((self.anteil - bleibt) / (1.0 - bleibt)).clamp(0.02, 1.0);
-        let mut x: Vec<f32> = g.stehen.iter().map(|s| if *s { 1.0 } else { start }).collect();
         let mut dichte = x.clone();
+        let steht = g.stehen.iter().filter(|s| **s).count() as f32;
         for runde in 0..self.runden {
             let t = runde as f32 / self.runden as f32;
-            melden(0.05 + 0.8 * t, &tx!("Runde {} von {}: Material verteilen", "Round {} of {}: distributing material", runde + 1, self.runden));
-            let p = (1.5 + 3.5 * t).min(3.0);
-            let beta = if t < 0.5 { 1.0 } else { 1.0 + 14.0 * (t - 0.5) };
-            loeser.setzen(&dichte.iter().map(|d| LEER + (1.0 - LEER) * d.powf(p)).collect::<Vec<_>>());
+            melden(t, &tx!("Runde {} von {}: Material verteilen", "Round {} of {}: distributing material", runde + 1, self.runden));
+            let p = (self.exponent.0 + 3.5 * t).min(self.exponent.1);
+            let leer = if t < 0.7 { self.leer.0 * (self.leer.1 / self.leer.0).powf(t / 0.7) } else { self.leer.1 };
+            let beta = if t < 0.5 { 1.0 } else { 1.0 + (self.scharf - 1.0) * 2.0 * (t - 0.5) };
+            loeser.setzen(&dichte.iter().map(|d| leer + (1.0 - leer) * d.powf(p)).collect::<Vec<_>>());
             let mut dc = vec![0.0f32; m];
-            for ((f, u), w) in lasten.iter().zip(&mut u).zip(&gewicht) {
-                cg += loeser.loesen(f, u, if t < 0.6 { 1e-2 } else { 4e-3 }, 60).0;
+            for ((f, u), w) in lasten.iter().zip(u.iter_mut()).zip(&gewicht) {
+                cg += loeser.loesen(f, u, if t < 0.6 { self.rest.0 } else { self.rest.1 }, self.schritte).0;
                 dc.iter_mut().zip(loeser.energie(u)).zip(&dichte).for_each(|((c, e), d)| *c += w * p * d.powf(p - 1.0) * e);
             }
             let (th, nenner) = ((0.5 * beta).tanh(), 2.0 * (0.5 * beta).tanh());
@@ -242,10 +293,12 @@ impl Formauftrag {
                 filtern(&(0..m).map(|i| if g.stehen[i] { 0.0 } else { d(i) * steigung(glatt[i]) / summe[i] }).collect::<Vec<_>>())
             };
             let (mut dc, mut dv) = (kette(&|i| dc[i]), kette(&|_| 1.0));
-            self.spiegeln(&g, &mut dc);
-            self.spiegeln(&g, &mut dv);
+            self.spiegeln(g, &mut dc);
+            self.spiegeln(g, &mut dv);
             let quote: Vec<f32> = dc.iter().zip(&dv).map(|(c, v)| (c / v.max(1e-9)).max(0.0)).collect();
             let hoch = quote.iter().copied().fold(0.0, f32::max).max(1e-30);
+            let ziel = if self.zuviel > 0.0 { ziel + (ziel - steht).max(0.0) * self.zuviel * (1.0 - t / 0.55).max(0.0) } else { ziel };
+            let ziel = ziel.min(0.95 * m as f32);
             let (mut a, mut b) = (hoch * 1e-9, hoch * 10.0);
             let schritt = if t < 0.8 { 0.2 } else { 0.1 };
             let mut neu = x.clone();
@@ -267,7 +320,6 @@ impl Formauftrag {
             x = neu;
         }
 
-        melden(0.86, &tx!("Glatte Form erzeugen", "Building the smooth shape"));
         // Ohne die Würfel um die gewählten Flächen: deren Stufen sollen nicht durchscheinen, der
         // Rand kommt gleich genau dazu. Die Streben werden dafür in ihn hinein verlängert.
         let frei: Vec<f32> = g.stehen.iter().map(|s| if *s { 0.0 } else { 1.0 }).collect();
@@ -277,24 +329,11 @@ impl Formauftrag {
             // auf den Flächen zu sehen wären
             if b > 1e-4 { a / b } else { 0.0 }
         }).collect();
-        let mut feld = self.auffuellen(&g, voll_raster(&feld));
+        let mut feld = self.auffuellen(g, voll_raster(&feld));
         // Einmal über die Nachbarn mitteln (Summe der Zeltgewichte: 2 je Achse)
         zelt(&mut feld, n, 2.0);
         feld.iter_mut().for_each(|x| *x /= 8.0);
-        let (netz, lose, grenze) = self.haut(teil, &g, &feld)?;
-        melden(0.92, &tx!("Fertige Form nachrechnen", "Checking the finished shape"));
-        // Nachrechnen mit der fertigen Form: jeder Würfel ist da oder nicht
-        let da: Vec<bool> = g.aktiv.iter().zip(&g.stehen).map(|(i, s)| {
-            let i = *i as usize;
-            *s || weich(&r, &feld, r.ort(i % n[0], i / n[0] % n[1], i / (n[0] * n[1]))) > grenze
-        }).collect();
-        loeser.setzen(&da.iter().map(|d| if *d { 1.0 } else { LEER }).collect::<Vec<_>>());
-        let mut werte = Vec::new();
-        for (f, u) in lasten.iter().zip(&mut u) {
-            cg += loeser.loesen(f, u, 2e-3, 200).0;
-            werte.push((nachgeben(f, u) / (self.e_modul * r.h), spannung(&g, u, &da)));
-        }
-        Ok(Form { netz, lose, schritt: r.h, werte, voll, cg })
+        Ok(Lauf { dichte, feld, voll, cg })
     }
 
     /// Mittelt Werte über die gewünschten Spiegelebenen.
@@ -396,7 +435,7 @@ impl Formauftrag {
 
 /// Nimmt Riefen aus der Oberfläche, ohne sie schrumpfen zu lassen (Taubin). Nur Punkte, für
 /// die `frei` gilt, wandern: Bohrungen und Außenflächen bleiben genau.
-fn glaetten(netz: &mut Netz, frei: impl Fn(V) -> bool) {
+pub fn glaetten(netz: &mut Netz, frei: impl Fn(V) -> bool) {
     let frei: Vec<bool> = netz.p.iter().map(|p| frei(*p)).collect();
     for lauf in 0..16 {
         let mut s = vec![([0.0f32; 3], 0.0f32); netz.p.len()];
@@ -416,7 +455,7 @@ fn glaetten(netz: &mut Netz, frei: impl Fn(V) -> bool) {
 
 /// Weg der Kraftstelle in Richtung der Kraft, gemittelt über die Angriffsfläche. Der größte
 /// Wert irgendwo am Teil taugt nicht: dünne Ränder sind im Würfelmodell örtlich zu weich.
-fn nachgeben(f: &U, u: &U) -> f32 {
+pub fn nachgeben(f: &U, u: &U) -> f32 {
     let (mut arbeit, mut k) = (0.0f64, [0.0f64; 3]);
     for (f, u) in f.iter().zip(u) {
         for i in 0..3 {
@@ -429,7 +468,7 @@ fn nachgeben(f: &U, u: &U) -> f32 {
 
 /// Vergleichsspannung (von Mises, MPa) in den Würfelmitten; nimmt den Wert, unter dem
 /// 99,5 % des Materials liegen, denn einzelne Würfelecken rechnen immer zu hoch.
-fn spannung(g: &Gitternetz, u: &U, da: &[bool]) -> f32 {
+pub fn spannung(g: &Gitternetz, u: &U, da: &[bool]) -> f32 {
     let v = ecken(g.r.n);
     let nu = 0.33f32;
     let (l, m) = (nu / ((1.0 + nu) * (1.0 - 2.0 * nu)), 0.5 / (1.0 + nu));
@@ -469,7 +508,7 @@ mod tests {
             fest: seite(&teil, |p| p[0] < 0.01),
             lasten: vec![Last { flaechen: seite(&teil, |p| p[0] > 99.9), kraft: [0.0, 0.0, -100.0] }],
             halten: Vec::new(), rand: 2.0, anteil, dicke: 4.0, gleich: [false, true, false],
-            elemente: 12_000, runden: 30, e_modul: 2000.0,
+            elemente: 12_000, runden: 30, e_modul: 2000.0, leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3),
         };
         (teil, a)
     }
@@ -505,7 +544,7 @@ mod tests {
         let elemente = std::env::var("GW_N").ok().and_then(|x| x.parse().ok()).unwrap_or(18_000);
         let a = Formauftrag {
             fest, lasten: vec![last([0.0, 0.0, 3000.0]), last([2500.0, 0.0, 0.0]), last([0.0, 1000.0, 0.0])], halten: Vec::new(),
-            rand: 3.5, anteil: schalter("GW_ANTEIL", 0.22), dicke: schalter("GW_DICKE", 7.0), gleich: [true, true, false], elemente, runden: 30, e_modul: 70_000.0,
+            rand: 3.5, anteil: schalter("GW_ANTEIL", 0.22), dicke: schalter("GW_DICKE", 7.0), gleich: [true, true, false], elemente, runden: 30, e_modul: 70_000.0, leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3),
         };
         let t = std::time::Instant::now();
         let f = a.bauen(&teil, |_, _| ()).unwrap();
@@ -551,7 +590,7 @@ mod tests {
             fest: seite(&teil, |p| p[0] > 79.9),
             lasten: vec![Last { flaechen: (0..teil.d.len()).filter(|i| teil.ecken(*i).iter().all(|p| (bohrung(*p) - 12.0).abs() < 0.03)).collect(), kraft: [0.0, 0.0, -500.0] }],
             halten: Vec::new(), rand: schalter("GW_RAND", 4.0), anteil: schalter("GW_ANTEIL", 0.3), dicke: schalter("GW_DICKE", 6.0), gleich: [false; 3],
-            elemente: schalter("GW_N", 50_000.0) as usize, runden: schalter("GW_RUNDEN", 42.0) as usize, e_modul: 2800.0,
+            elemente: schalter("GW_N", 50_000.0) as usize, runden: schalter("GW_RUNDEN", 42.0) as usize, e_modul: 2800.0, leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3),
         };
         let f = a.bauen(&teil, |_, _| ()).unwrap();
         let frei = |p: V| bohrung(p) > 17.5 && p[0] < 74.0 && p[1] > 0.5 && p[1] < 49.5 && p[2] > 0.5 && p[2] < 79.5;
