@@ -9,6 +9,8 @@ A SolidCraft plugin for lightweight parts, with three tools:
 - **Lattice:** replaces the inside of a part with a lattice (gyroid, honeycomb, struts, Voronoi and more),
   with or without a solid skin.
 
+![The same bearings connected three times: one solid shape, thick branching struts and thin branching struts](docs/branching.png)
+
 ![A block with holes, and the shape computed from it](docs/bracket.png)
 
 ![The same idea as a four-legged stand](docs/stand.png)
