@@ -376,7 +376,7 @@ fn formen(p: &Value) -> Result<String, PluginError> {
     let mut a = Formauftrag {
         fest, lasten, halten: wahl("halten")?, rand: zahl("rand", 4.0), anteil: zahl("material", 30.0) / 100.0,
         dicke: zahl("mindestdicke", 6.0), gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true), durch, druck,
-        elemente, runden, e_modul: stoff.1, leer: (form::LEER, form::LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht, sucht: p["menge"] == "leicht",
+        elemente, runden, e_modul: stoff.1, leer: (form::LEER, form::LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht, sucht: p["menge"] == "leicht", rund: p["rund"] != false,
     };
     let (f, ausgang) = if p["menge"] == "leicht" {
         // Zum Einkreisen reicht „Grob“

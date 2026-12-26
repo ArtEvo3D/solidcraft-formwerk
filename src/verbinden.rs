@@ -1006,7 +1006,7 @@ impl Auftrag {
             fest: Vec::new(), lasten: Vec::new(), halten: Vec::new(), filter: 0.7, rand: self.rand, anteil: 0.0, dicke: self.dicke,
             gleich: self.gleich, durch: None, druck: None, elemente: 0, runden: (self.runden * 2 / 5).max(12), e_modul: self.e_modul,
             // Der Block ist fast leer: mit etwas mehr Rest darin bleibt das Gleichungssystem gutmütig
-            leer: (1e-2, 3e-3), zuviel: 1.0, exponent: (1.0, 3.0), schritte: 50, scharf: 1.0, rest: (3e-2, 2e-2), verbraucht: || 0.0, sucht: false,
+            leer: (1e-2, 3e-3), zuviel: 1.0, exponent: (1.0, 3.0), schritte: 50, scharf: 1.0, rest: (3e-2, 2e-2), verbraucht: || 0.0, sucht: false, rund: false,
         };
         let start = |g: &Gitternetz, x: &dyn Fn(V) -> f32| -> Vec<f32> {
             g.aktiv.iter().zip(&g.stehen).map(|(i, s)| if *s { 1.0 } else { x(mitte_von(&g.r, *i as usize)).clamp(0.02, 1.0) }).collect()
@@ -1109,7 +1109,7 @@ impl Auftrag {
         let h = (zahl as f32 * a.g.r.h.powi(3) / self.elemente as f32).cbrt()
             .max((d[0] * d[1] * d[2] / 700_000.0).cbrt()).max(self.dicke / 6.0).min(a.g.r.h);
         let mut b = self.stufe(&raum, kasten, h, band).map_err(|e| if e.is_empty() { tx!("Die Streben sind für diese Rechnung zu dünn. Dickere Streben oder mehr Genauigkeit wählen.", "The struts are too thin for this calculation. Choose thicker struts or a finer accuracy.") } else { e })?;
-        let f = Formauftrag { runden: self.runden, exponent: (2.0, 3.0), schritte: 80, scharf: 8.0, zuviel: 0.0, leer: (1e-2, 1e-3), rest: (2e-2, 8e-3), verbraucht: || 0.0, sucht: false, ..f };
+        let f = Formauftrag { runden: self.runden, exponent: (2.0, 3.0), schritte: 80, scharf: 8.0, zuviel: 0.0, leer: (1e-2, 1e-3), rest: (2e-2, 8e-3), verbraucht: || 0.0, sucht: false, rund: false, ..f };
         let mut loeser = Loeser::neu(b.g.r.n, &b.g.knoten, b.fest.clone());
         let mut u: Vec<U> = b.lasten.iter().map(|f| vec![[0.0; 3]; f.len()]).collect();
         let vorher = start(&b.g, &|p| weich(&a.g.r, &dichte, p));
@@ -1588,7 +1588,7 @@ impl Auftrag {
         let f = Formauftrag {
             fest: Vec::new(), lasten: Vec::new(), halten: Vec::new(), filter: 0.7, rand: self.rand, anteil: 0.0, dicke: self.dicke,
             gleich: self.gleich, durch: None, druck: None, elemente: 0, runden: 0, e_modul: self.e_modul,
-            leer: (1e-3, 1e-3), zuviel: 0.0, exponent: (3.0, 3.0), schritte: 900, scharf: 1.0, rest: (2e-2, 8e-3), verbraucht: || 0.0, sucht: false,
+            leer: (1e-3, 1e-3), zuviel: 0.0, exponent: (3.0, 3.0), schritte: 900, scharf: 1.0, rest: (2e-2, 8e-3), verbraucht: || 0.0, sucht: false, rund: false,
         };
         let x: Vec<f32> = da.iter().map(|d| f32::from(u8::from(*d))).collect();
         let voll_steif = f.optimieren(&b.g, &mut loeser, &b.lasten, &mut u, x.clone(), x.iter().sum(), false, &|_, _| ())?.voll;

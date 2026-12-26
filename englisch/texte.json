@@ -50,6 +50,8 @@
 "Zeigt danach eine bunte Kopie: Blau trägt wenig, Rot am meisten. Die Form selbst ist dann ausgeblendet": "Then shows a coloured copy: blue carries little, red carries most. The shape itself is hidden",
 "Blendet die Form selbst aus und zeigt ihre bunte Kopie": "Hides the shape itself and shows its coloured copy",
 "Überall gleich dick": "Same thickness everywhere",
+"Rund und glatt": "Round and smooth",
+"Kanten und Übergänge werden rund und kräftig wie bei einem Knochen, dünne Wände werden vermieden. Bei „Überall gleich dick“ ohne Wirkung": "Edges and transitions become round and sturdy like a bone, and thin walls are avoided. No effect with “Same thickness everywhere”",
 "Für Platten: die Form ist wie aus der Platte ausgeschnitten, mit geraden Kanten und Löchern ganz hindurch": "For plates: the shape looks cut out of the plate, with straight edges and holes that go all the way through",
 "Links und rechts gleich (X)": "Same left and right (X)",
 "Vorn und hinten gleich (Y)": "Same front and back (Y)",

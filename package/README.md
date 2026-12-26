@@ -42,6 +42,8 @@ Tipps
 - **Belastung in Farbe zeigen:** auch bei „Lager verbinden“. Zeigt eine bunte Kopie der Form, Blau trägt wenig, Rot am meisten.
   Die Namen der farbigen Körper sind die Skala in MPa. Bei mehreren Lastfällen zählt überall der schlimmste. Die Form selbst
   ist solange ausgeblendet: zum Speichern oder Drucken die Belastung aus- und die Form einblenden. Es sind Richtwerte.
+- **Rund und glatt:** Streben und Übergänge werden rund und kräftig wie bei einem Knochen, dünne Wände werden vermieden.
+  Ist von Anfang an gesetzt; ohne Haken bleiben ebene Außenflächen und Kanten scharf. Gut für Laschen, Hebel und Halter. Auch Außenkanten an den Rändern um gewählte Flächen werden etwas gerundet.
 - **Überall gleich dick:** für Platten. Die Form ist wie aus der Platte ausgeschnitten, Löcher gehen ganz hindurch. Gerechnet wird
   quer zur dünnsten Seite des Bauraums.
 - Soll nur ein Stück einer Fläche fest sein oder Kraft bekommen: eine Skizze darauf zeichnen und die Fläche damit teilen (Split Face).

@@ -1,7 +1,7 @@
 {
  "id": "formwerk",
  "name": "Formwerk",
- "version": "0.10.2",
+ "version": "0.11.0",
  "min_host_version": "0.70.0",
  "description": "Leichtbau: generatives Design nach Kräften und Befestigungen, Lager um Hindernisse herum verbinden sowie Gitter im Bauteil (Gyroid, Waben, Stabgitter, Voronoi) mit fester Außenhaut.",
  "capabilities": [
@@ -432,6 +432,12 @@
          "title": "Hintere Seite (Y)"
         }
        ]
+      },
+      "rund": {
+       "type": "boolean",
+       "title": "Rund und glatt",
+       "description": "Kanten und Übergänge werden rund und kräftig wie bei einem Knochen, dünne Wände werden vermieden. Bei „Überall gleich dick“ ohne Wirkung",
+       "default": true
       },
       "flach": {
        "type": "boolean",

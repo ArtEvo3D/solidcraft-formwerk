@@ -55,6 +55,9 @@ Tips
 - **Show stress in colour:** also in Connect Bearings. Shows a coloured copy of the shape: blue carries little, red carries most.
   The names of the coloured bodies are the scale in MPa. With several load cases the worst one counts at every spot. The shape
   itself is hidden meanwhile: hide the stress and show the shape before saving or printing. These are guide values.
+- **Round and smooth:** struts and transitions become round and sturdy like a bone, and thin walls are avoided. On by
+  default; without it, flat outer faces keep their sharp edges. Good for
+  links, levers and brackets. Outer edges of the rims around picked faces are rounded slightly too.
 - **Same thickness everywhere:** for plates. The shape looks cut out of the plate and holes go all the way through. The
   plugin keeps it constant along the thinnest side of the design space.
 - Only part of a face is fixed or loaded? Draw a sketch on it and split the face with it (Split Face).

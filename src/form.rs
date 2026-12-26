@@ -61,6 +61,10 @@ pub struct Formauftrag {
     /// Bei der Suche nach der leichtesten Form: ein Riss heißt dort einfach „zu wenig Material“. Einen
     /// zweiten Anlauf gibt es dann nur, wenn eine gewählte Stelle nicht angebunden ist
     pub sucht: bool,
+    /// Runde, kräftige Formen: gesucht wird genau das, was später gebaut wird. Außerhalb des Bauraums zählt
+    /// als leer (Kanten werden rund, dünne Wände lohnen sich nicht), der feste Rand als voll (Streben
+    /// laufen mit Kehlen hinein statt kurz davor zu enden)
+    pub rund: bool,
 }
 
 /// Eine zusammenhängende gewählte Stelle: Befestigung oder „Außerdem stehen lassen“
@@ -504,10 +508,14 @@ impl Formauftrag {
         // Der feste Rand färbt beim Weichzeichnen auf seine Nachbarn ab, in der fertigen Form fehlt
         // das. `ehrlich` lässt ihn dabei weg: die Suche sieht dann, was wirklich herauskommt
         let zaehlt = |x: &[f32]| -> Vec<f32> {
-            if ehrlich { x.iter().zip(&g.stehen).map(|(x, s)| if *s { 0.0 } else { *x }).collect() } else { x.to_vec() }
+            if ehrlich && !self.rund { x.iter().zip(&g.stehen).map(|(x, s)| if *s { 0.0 } else { *x }).collect() } else { x.to_vec() }
         };
         let mut summe = filtern(&zaehlt(&vec![1.0; m]));
         summe.iter_mut().for_each(|s| *s = s.max(1e-6));
+        if self.rund() {
+            let je_achse = 1.0 + 2.0 * (1..).map(|i| 1.0 - i as f32 / radius).take_while(|w| *w > 0.0).sum::<f32>();
+            summe.fill(je_achse.powi(3));
+        }
         let mut dichte = x.clone();
         let druck = self.druck.map(|(a, oben)| Druck::neu(g, a, oben));
         let steht = g.stehen.iter().filter(|s| **s).count() as f32;
@@ -581,6 +589,22 @@ impl Formauftrag {
         }
 
         let gesucht = lasten.iter().zip(u.iter()).map(|(f, u)| nachgeben(f, u) / (self.e_modul * r.h)).fold(0.0, f32::max);
+        if self.rund() {
+            let mut feld = voll_raster(&x);
+            zelt(&mut feld, n, radius);
+            feld.iter_mut().for_each(|f| *f /= summe[0]);
+            if let Some(druck) = &druck {
+                // Zwischentöne vorher trennen, sonst zieht der Druckfilter daraus dünne Fäden
+                let klar = |f: f32| 0.5 + 0.5 * (4.0 * (f - 0.5)).tanh() / 2.0f32.tanh();
+                let mut d: Vec<f32> = g.aktiv.iter().zip(&g.stehen).map(|(i, s)| if *s { 1.0 } else { klar(feld[*i as usize]) }).collect();
+                druck.vor(&mut d);
+                g.aktiv.iter().zip(d).for_each(|(i, d)| feld[*i as usize] = d);
+                feld = self.auffuellen(g, feld);
+                zelt(&mut feld, n, 2.0);
+                feld.iter_mut().for_each(|x| *x /= 8.0);
+            }
+            return Ok(Lauf { dichte, feld, voll, gesucht, cg });
+        }
         // Ohne die Würfel um die gewählten Flächen: deren Stufen sollen nicht durchscheinen, der
         // Rand kommt gleich genau dazu. Die Streben werden dafür in ihn hinein verlängert.
         let frei: Vec<f32> = g.stehen.iter().map(|s| if *s { 0.0 } else { 1.0 }).collect();
@@ -653,6 +677,9 @@ impl Formauftrag {
             }
         }
     }
+
+    /// Überall gleich dicke Formen haben ihre eigene Rundung
+    fn rund(&self) -> bool { self.rund && self.durch.is_none() }
 
     /// Radius, mit dem der Umriss überall gleich dicker Formen ausgerundet wird (mm)
     fn radius(&self) -> f32 {
@@ -735,6 +762,7 @@ impl Formauftrag {
         }
         let platz = ((self.anteil * innen as f32) as usize).saturating_sub(innen - werte.len()).min(werte.len() - 1);
         let mut grenze = werte.select_nth_unstable_by(platz, |a, b| b.total_cmp(a)).1.clamp(0.1, 0.7);
+        if self.rund() { grenze = grenze.clamp(0.45, 0.55) }
         // Dichte grob in Millimeter umgerechnet, damit sie sich mit Abständen vergleichen lässt
         let roh = |grenze: f32, p: V, halten: f32| {
             // Weich verbunden: gibt Kehlen, wo Streben in den Rand laufen
@@ -754,7 +782,14 @@ impl Formauftrag {
             neu(grenze)
         });
         drop(werte);
-        let stoff = |p: V, _: f32, halten: f32, _: f32| {
+        let weite = 1.5 * g.r.h;
+        let stoff = |p: V, tief: f32, halten: f32, _: f32| {
+            if self.rund() {
+                // Weich mit der Außenfläche geschnitten: keine harte, ausgefranste Kante
+                let a = roh(grenze, p, halten);
+                let q = (weite - (a - tief).abs()).max(0.0);
+                return a.max(tief) + q * q / (4.0 * weite);
+            }
             kehle.as_ref().map_or_else(|| roh(grenze, p, halten), |k| k.lesen(p))
         };
         let fein = Fein { stoff: &stoff, teil, f: &f };
@@ -1059,7 +1094,7 @@ mod tests {
             fest: seite(&teil, |p| p[0] < 0.01),
             lasten: vec![Last { flaechen: seite(&teil, |p| p[0] > 99.9), kraft: [0.0, 0.0, -100.0] }],
             halten: Vec::new(), rand: 2.0, anteil, dicke: 4.0, gleich: [false, true, false], durch: None, druck: None,
-            elemente: 12_000, runden: 30, e_modul: 2000.0, leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false,
+            elemente: 12_000, runden: 30, e_modul: 2000.0, leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false, rund: false,
         };
         (teil, a)
     }
@@ -1095,7 +1130,7 @@ mod tests {
         let elemente = std::env::var("GW_N").ok().and_then(|x| x.parse().ok()).unwrap_or(18_000);
         let a = Formauftrag {
             fest, lasten: vec![last([0.0, 0.0, 3000.0]), last([2500.0, 0.0, 0.0]), last([0.0, 1000.0, 0.0])], halten: Vec::new(),
-            rand: 3.5, anteil: schalter("GW_ANTEIL", 0.22), dicke: schalter("GW_DICKE", 7.0), gleich: [true, true, false], durch: None, druck: None, elemente, runden: 30, e_modul: 70_000.0, leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false,
+            rand: 3.5, anteil: schalter("GW_ANTEIL", 0.22), dicke: schalter("GW_DICKE", 7.0), gleich: [true, true, false], durch: None, druck: None, elemente, runden: 30, e_modul: 70_000.0, leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false, rund: false,
         };
         let t = std::time::Instant::now();
         let f = a.bauen(&teil, |_, _| ()).unwrap();
@@ -1142,7 +1177,7 @@ mod tests {
             fest: seite(&teil, |p| p[0] > 79.9),
             lasten: vec![Last { flaechen: (0..teil.d.len()).filter(|i| teil.ecken(*i).iter().all(|p| (bohrung(*p) - 12.0).abs() < 0.03)).collect(), kraft: [0.0, 0.0, -500.0] }],
             halten: Vec::new(), rand: schalter("GW_RAND", 4.0), anteil: schalter("GW_ANTEIL", 0.3), dicke: schalter("GW_DICKE", 6.0), gleich: [false; 3], durch: None, druck: None,
-            elemente: schalter("GW_N", 50_000.0) as usize, runden: schalter("GW_RUNDEN", 42.0) as usize, e_modul: 2800.0, leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false,
+            elemente: schalter("GW_N", 50_000.0) as usize, runden: schalter("GW_RUNDEN", 42.0) as usize, e_modul: 2800.0, leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false, rund: false,
         };
         let f = a.bauen(&teil, |_, _| ()).unwrap();
         let frei = |p: V| bohrung(p) > 17.5 && p[0] < 74.0 && p[1] > 0.5 && p[1] < 49.5 && p[2] > 0.5 && p[2] < 79.5;
@@ -1288,7 +1323,7 @@ mod tests {
             fest: seite(&teil, |p| p[0] < 0.01), lasten: vec![Last { flaechen: seite(&teil, |p| p[0] > 99.9), kraft: [0.0, 0.0, -300.0] }],
             halten: Vec::new(), rand: 3.0, anteil: schalter("GW_ANTEIL", 0.3), dicke: schalter("GW_DICKE", 6.0), gleich: [false, true, false],
             durch: None, druck: (schalter("GW_DRUCK", 1.0) > 0.0).then_some((2, false)), elemente: schalter("GW_N", 50_000.0) as usize, runden: schalter("GW_RUNDEN", 42.0) as usize, e_modul: 2800.0,
-            leer: (LEER, LEER), zuviel: 0.0, filter: schalter("GW_FILTER", 0.7), exponent: (1.5, 3.0), schritte: 60, scharf: schalter("GW_SCHARF", 8.0), rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false,
+            leer: (LEER, LEER), zuviel: 0.0, filter: schalter("GW_FILTER", 0.7), exponent: (1.5, 3.0), schritte: 60, scharf: schalter("GW_SCHARF", 8.0), rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false, rund: false,
         };
         let t = std::time::Instant::now();
         let f = a.bauen(&teil, |_, _| ()).unwrap();
@@ -1344,7 +1379,7 @@ mod tests {
         }
     }
 
-    /// Lasche wie beim User: zwei Bohrungen, die Kraft drückt von oben auf die untere zu
+    /// Lasche: zwei Bohrungen, die Kraft drückt von oben auf die untere zu
     fn lasche() -> Netz {
         let (r, aussen, halb, dick) = (4.0f32, 9.0f32, 24.0f32, 10.0f32);
         let ecke = (-halb).atan2(aussen);
@@ -1385,9 +1420,9 @@ mod tests {
         let loch = |z: f32| seite(teil, |p| (p[0].hypot(p[2] - z) - 4.0).abs() < 0.05 && p[1] > 0.1 && p[1] < 9.9);
         Formauftrag {
             fest: loch(-24.0), lasten: vec![Last { flaechen: loch(24.0), kraft: [schalter("GW_QUER", 0.0), schalter("GW_QUER", 0.0), -500.0] }],
-            halten: Vec::new(), rand: 4.0, anteil: schalter("GW_ANTEIL", 0.5), dicke: schalter("GW_DICKE", 6.0), gleich: [schalter("GW_GLEICH", 0.0) > 0.0, schalter("GW_GLEICH", 0.0) > 0.0, false],
+            halten: Vec::new(), rand: 4.0, anteil: schalter("GW_ANTEIL", 0.5), dicke: schalter("GW_DICKE", 6.0), gleich: [schalter("GW_GLEICH", 0.0) > 0.0, schalter("GW_GLEICH", 0.0) > 0.0, schalter("GW_GLEICH", 0.0) > 1.0],
             durch: None, druck: (schalter("GW_DRUCK", 1.0) > 0.0).then_some((2, false)), elemente: schalter("GW_N", 18_000.0) as usize, runden: schalter("GW_RUNDEN", 30.0) as usize, e_modul: 210_000.0,
-            leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false,
+            leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false, rund: schalter("GW_RUND", 0.0) > 0.0,
         }
     }
 
@@ -1399,6 +1434,27 @@ mod tests {
         let f = a.bauen(&teil, |_, _| ()).unwrap();
         println!("{:?} lose {}", f.werte, f.lose);
         assert!(!f.gerissen && f.lose == 0 && f.netz.geschlossen() && f.werte[0].0 < 0.004);
+    }
+
+    /// Schräg gezogen: ohne `rund` endete eine Wand knapp vor dem Ring, sie hing nur an einer schmalen Stelle
+    #[test]
+    fn rund_ist_fester() {
+        let teil = lasche();
+        let bauen = |rund: bool, druck: Option<(usize, bool)>| {
+            let a = laschenauftrag(&teil);
+            let last = vec![Last { flaechen: a.lasten[0].flaechen.clone(), kraft: [500.0; 3] }];
+            Formauftrag { anteil: 0.5, elemente: 18_000, runden: 30, gleich: [false; 3], druck, lasten: last, rund, ..a }.bauen(&teil, |_, _| ()).unwrap()
+        };
+        let (alt, neu, stehend) = (bauen(false, None), bauen(true, None), bauen(true, Some((2, false))));
+        println!("alt {:?}, rund {:?}, mit Druckrichtung {:?}", alt.werte, neu.werte, stehend.werte);
+        for f in [&neu, &stehend] {
+            assert!(!f.gerissen && f.lose == 0 && f.netz.geschlossen());
+            let v = f.netz.volumen() / teil.volumen();
+            assert!((0.44..0.53).contains(&v), "{v}");
+            // Bohrungen bleiben genau
+            assert!(f.netz.p.iter().all(|p| p[0].hypot(p[2].abs() - 24.0) > 3.95));
+        }
+        assert!(neu.werte[0].1 < alt.werte[0].1);
     }
 
     /// Mit Querkraft und Symmetrie endeten die Beine kurz vor dem Ring
@@ -1480,10 +1536,10 @@ mod tests {
             fest: seite(&teil, |p| p[0] < 0.01), lasten: vec![Last { flaechen: seite(&teil, |p| p[0] > 99.9), kraft: [0.0, 0.0, -100.0] }],
             halten: Vec::new(), rand: 4.0, anteil: schalter("GW_ANTEIL", 0.15), dicke: schalter("GW_DICKE", 5.0), gleich: [false, true, false],
             durch: None, druck: (schalter("GW_DRUCK", 1.0) > 0.0).then_some((2, false)), elemente: schalter("GW_N", 18_000.0) as usize, runden: schalter("GW_RUNDEN", 30.0) as usize, e_modul: 2800.0,
-            leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false,
+            leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false, rund: schalter("GW_RUND", 0.0) > 0.0,
         };
         match a.bauen(&teil, |_, _| ()) {
-            Ok(f) => println!("KURVE N {} Anteil {:.3}: Volumen {:.1} %, Werkstoff {:.2}, Schichten {:.2}, Knicken {:.2}, gibt {:.3} mm, lose {}", a.elemente, a.anteil, 100.0 * f.netz.volumen() / teil.volumen(), 40.0 / f.werte[0].1, 20.0 / f.zusatz[0].0, f.zusatz[0].1, f.werte[0].0, f.lose),
+            Ok(f) => { stl(&f.netz); println!("KURVE N {} Anteil {:.3}: Volumen {:.1} %, Werkstoff {:.2}, Schichten {:.2}, Knicken {:.2}, gibt {:.3} mm, lose {}", a.elemente, a.anteil, 100.0 * f.netz.volumen() / teil.volumen(), 40.0 / f.werte[0].1, 20.0 / f.zusatz[0].0, f.zusatz[0].1, f.werte[0].0, f.lose) }
             Err(e) => println!("KURVE N {} Anteil {:.3}: {e}", a.elemente, a.anteil),
         }
     }
@@ -1501,7 +1557,7 @@ mod tests {
             fest, lasten: vec![Last { flaechen: fleck(60.0, -120.0, -100.0), kraft: [0.0, 0.0, -500.0] }],
             halten: Vec::new(), rand: 4.0, anteil: schalter("GW_ANTEIL", 0.3), dicke: schalter("GW_DICKE", 6.0), gleich: [false, true, false],
             durch: (schalter("GW_DURCH", 1.0) > 0.0).then_some(0), druck: (schalter("GW_DRUCK", 0.0) > 0.0).then_some((2, false)), elemente: schalter("GW_N", 50_000.0) as usize, runden: 42, e_modul: 2800.0,
-            leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false,
+            leer: (LEER, LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht: || 0.0, sucht: false, rund: false,
         };
         let t = std::time::Instant::now();
         let f = a.bauen(&teil, |_, _| ()).unwrap();
