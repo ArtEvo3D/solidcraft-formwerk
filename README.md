@@ -15,6 +15,8 @@ A SolidCraft plugin for lightweight parts, with three tools:
 
 ![The same bearings connected three times: one solid shape, thick branching struts and thin branching struts](docs/branching.png)
 
+![Stress shown in colour on an optimised plate and on a bracket: blue carries little, red carries most](docs/stress.png)
+
 Everything runs locally inside SolidCraft. Nothing is sent anywhere.
 
 ## Install
