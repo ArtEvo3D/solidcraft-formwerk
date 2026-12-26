@@ -214,15 +214,24 @@ impl Netz {
     /// glTF mit den Daten in mehreren kleinen Dateien, denn ein Plugin darf je Datei höchstens
     /// 1 MB schreiben. Liefert (Beschreibung, Datendateien `<stamm>-1.bin`, `<stamm>-2.bin` …).
     pub fn gltf(&self, name: &str, stamm: &str) -> (Value, Vec<Vec<u8>>) {
-        const PLATZ: usize = 1_000_000;
-        let mut dateien = Vec::new();
-        let (mut puffer, mut sichten, mut zugriffe, mut teile) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let mut platz: Vec<u32> = vec![u32::MAX; self.p.len()];
+        gltf_viele(&[(name.to_string(), self, None)], stamm)
+    }
+}
+
+/// Dasselbe für mehrere Körper (Name, Netz, Farbe) in einer Beschreibung.
+pub fn gltf_viele(koerper: &[(String, &Netz, Option<[f32; 3]>)], stamm: &str) -> (Value, Vec<Vec<u8>>) {
+    const PLATZ: usize = 1_000_000;
+    let mut dateien = Vec::new();
+    let (mut puffer, mut sichten, mut zugriffe) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut netze, mut stoffe) = (Vec::new(), Vec::new());
+    for (name, netz, farbe) in koerper {
+        let mut teile = Vec::new();
+        let mut platz: Vec<u32> = vec![u32::MAX; netz.p.len()];
         let mut i = 0;
-        while i < self.d.len() {
+        while i < netz.d.len() {
             let (mut punkte, mut ecken): (Vec<u32>, Vec<u16>) = (Vec::new(), Vec::new());
-            while i < self.d.len() && punkte.len() < 65_000 && punkte.len() * 12 + ecken.len() * 2 < PLATZ {
-                for k in self.d[i] {
+            while i < netz.d.len() && punkte.len() < 65_000 && punkte.len() * 12 + ecken.len() * 2 < PLATZ {
+                for k in netz.d[i] {
                     if platz[k as usize] == u32::MAX {
                         platz[k as usize] = punkte.len() as u32;
                         punkte.push(k);
@@ -236,7 +245,7 @@ impl Netz {
             for k in &punkte {
                 platz[*k as usize] = u32::MAX;
                 // glTF rechnet in Metern
-                let p = self.p[*k as usize].map(|x| x / 1000.0);
+                let p = netz.p[*k as usize].map(|x| x / 1000.0);
                 for a in 0..3 {
                     lo[a] = lo[a].min(p[a]);
                     hi[a] = hi[a].max(p[a]);
@@ -251,17 +260,28 @@ impl Netz {
             sichten.push(json!({"buffer": n, "byteOffset": grenze, "byteLength": daten.len() - grenze}));
             zugriffe.push(json!({"bufferView": 2 * n, "componentType": 5126, "count": punkte.len(), "type": "VEC3", "min": lo, "max": hi}));
             zugriffe.push(json!({"bufferView": 2 * n + 1, "componentType": 5123, "count": ecken.len(), "type": "SCALAR"}));
-            teile.push(json!({"attributes": {"POSITION": 2 * n}, "indices": 2 * n + 1}));
+            let mut stueck = json!({"attributes": {"POSITION": 2 * n}, "indices": 2 * n + 1});
+            if farbe.is_some() {
+                stueck["material"] = json!(stoffe.len());
+            }
+            teile.push(stueck);
             dateien.push(daten);
         }
-        let kopf = json!({
-            "asset": {"version": "2.0", "generator": "Formwerk"},
-            "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
-            "meshes": [{"name": name, "primitives": teile}],
-            "buffers": puffer, "bufferViews": sichten, "accessors": zugriffe
-        });
-        (kopf, dateien)
+        if let Some([r, g, b]) = farbe {
+            stoffe.push(json!({"name": name, "pbrMetallicRoughness": {"baseColorFactor": [r, g, b, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.8}}));
+        }
+        netze.push(json!({"name": name, "primitives": teile}));
     }
+    let mut kopf = json!({
+        "asset": {"version": "2.0", "generator": "Formwerk"},
+        "scene": 0, "scenes": [{"nodes": (0..netze.len()).collect::<Vec<_>>()}],
+        "nodes": (0..netze.len()).map(|i| json!({"mesh": i})).collect::<Vec<_>>(),
+        "meshes": netze, "buffers": puffer, "bufferViews": sichten, "accessors": zugriffe
+    });
+    if !stoffe.is_empty() {
+        kopf["materials"] = json!(stoffe);
+    }
+    (kopf, dateien)
 }
 
 /// Quadrat des Abstands von p zum Dreieck.

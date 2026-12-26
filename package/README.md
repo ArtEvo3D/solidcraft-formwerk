@@ -32,6 +32,15 @@ Tipps
 - Zuerst „Grob“ probieren, dann „Mittel“ oder „Fein“.
 - Klobig? Weniger Material und kleinere Strebendicke. Zu zart? Umgekehrt.
 - Kommt die Kraft auch mal von der Seite, eine zweite Kraft anlegen. Sonst ist das Teil dort schwach.
+- **Liegt beim Drucken auf:** wähle die Seite, die auf der Druckplatte liegt. Die Form vermeidet dann Überhänge über 45 Grad.
+  Bohrungen und Öffnungen, die du selbst gezeichnet hast, bleiben, wie sie sind.
+  Platten mit „Überall gleich dick“ druckst du am besten flach liegend, dann brauchst du die Wahl nicht.
+- **Belastung in Farbe zeigen:** auch bei „Lager verbinden“. Zeigt eine bunte Kopie der Form, Blau trägt wenig, Rot am meisten.
+  Die Namen der farbigen Körper sind die Skala in MPa. Bei mehreren Lastfällen zählt überall der schlimmste. Die Form selbst
+  ist solange ausgeblendet: zum Speichern oder Drucken die Belastung aus- und die Form einblenden. Es sind Richtwerte.
+- **Überall gleich dick:** für Platten. Die Form ist wie aus der Platte ausgeschnitten, Löcher gehen ganz hindurch. Gerechnet wird
+  quer zur dünnsten Seite des Bauraums.
+- Soll nur ein Stück einer Fläche fest sein oder Kraft bekommen: eine Skizze darauf zeichnen und die Fläche damit teilen (Split Face).
 - Eine große Fläche als Befestigung behält überall ihren Rand. Meist sind die Löcher die bessere Wahl.
 - „Gibt … mm nach“ meint die Stelle, an der die Kraft angreift.
 - Immer nur eine Rechnung auf einmal, und das Ergebnis einfügen, bevor die nächste startet: Der Ordner

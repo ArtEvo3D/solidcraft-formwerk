@@ -13,6 +13,8 @@ macro_rules! tx {
 }
 
 mod bau;
+mod druck;
+mod farbe;
 mod fachwerk;
 mod fem;
 mod form;
@@ -191,7 +193,7 @@ fn lage_pruefen(koerper: &str, teil: &Netz, feld: &str, genau: f64) -> Result<()
 }
 
 /// Legt das Ergebnis im Ordner ab und öffnet den Dialog zum Einfügen.
-fn ablegen(p: &Value, netz: &Netz, name: &str, titel: &str, koerper: &str, ausblenden: bool) -> Result<(), PluginError> {
+fn ablegen(p: &Value, netz: &Netz, belastung: Option<&farbe::Belastung>, name: &str, titel: &str, koerper: &str, ausblenden: bool) -> Result<(), PluginError> {
     control::progress(0.96, &tx!("Ergebnis ablegen", "Saving the result"));
     // Immer dieselben Dateinamen: der Entwurf behält das Netz selbst, der Ordner läuft nicht voll
     let (kopf, dateien) = netz.gltf(name, "formwerk");
@@ -199,12 +201,25 @@ fn ablegen(p: &Value, netz: &Netz, name: &str, titel: &str, koerper: &str, ausbl
         files::write_file(ABLAGE, &format!("formwerk-{}.bin", i + 1), d)?;
     }
     files::write_file(ABLAGE, "formwerk.gltf", kopf.to_string().as_bytes())?;
+    // Belastung in Farbe als zweites Teil. Der Titel merkt sich, dass die Datei zu dieser Form gehört
+    let mut bunt = Value::Null;
+    if let Some(b) = belastung.filter(|_| p["farben"] == true) {
+        control::progress(0.98, &tx!("Belastung einfärben", "Colouring the stress"));
+        let (kopf, dateien, rot) = farbe::dateien(b, netz, "farbe");
+        for (i, d) in dateien.iter().enumerate() {
+            files::write_file(ABLAGE, &format!("farbe-{}.bin", i + 1), d)?;
+        }
+        files::write_file(ABLAGE, "farbe.gltf", kopf.to_string().as_bytes())?;
+        bunt = json!(tx!("Belastung (Rot ab {} MPa, Werkstoff hält {:.0} MPa)", "Stress (red from {} MPa, material holds {:.0} MPa)", farbe::zahl(rot), stoff_aus(p).2));
+    }
+    user_storage::set("farben", &bunt.to_string())?;
+    user_storage::set("original", &json!(koerper).to_string())?;
     // SolidCraft legt die Dateien erst nach diesem Lauf in den Ordner. Darum fügt ein zweiter,
     // schon ausgefüllter Dialog sie ein. Skripte schalten „danach_einfuegen“ aus und rufen „einfuegen“ selbst auf
     // (dort gibt es keine Fenster, und die Anfrage würde den Lauf abbrechen).
     if p["danach_einfuegen"] != false {
         forms::open("einfuegen", &json!({
-            "name": titel, "original": koerper, "ausblenden": ausblenden, "volumenkoerper": false
+            "name": titel, "original": koerper, "ausblenden": ausblenden, "volumenkoerper": false, "farben": !bunt.is_null()
         }).to_string())?;
     }
     Ok(())
@@ -260,9 +275,25 @@ fn formen(p: &Value) -> Result<String, PluginError> {
     }
     let stoff = stoff_aus(p);
     let (elemente, runden) = match p["genauigkeit"].as_str() { Some("grob") => (18_000, 30), Some("fein") => (130_000, 50), _ => (50_000, 42) };
+    let druck = match p["druck"].as_str() {
+        Some("links") => Some((0, false)), Some("rechts") => Some((0, true)),
+        Some("vorn") => Some((1, false)), Some("hinten") => Some((1, true)),
+        Some("unten") => Some((2, false)), Some("oben") => Some((2, true)),
+        _ => None,
+    };
+    if let Some((a, _)) = druck && p[["gleich_x", "gleich_y", "gleich_z"][a]] == true {
+        return Err(fehler("druck", tx!("Entlang der Druckrichtung kann das Teil nicht spiegelgleich sein: unten braucht es andere Formen als oben. Den Haken bei „gleich“ für diese Richtung wegnehmen.", "The part cannot be mirrored along the print direction: the bottom needs other shapes than the top. Untick “Same” for this direction.")));
+    }
+    // „Überall gleich dick“: entlang der dünnsten Seite des Bauraums
+    let durch = (p["flach"] == true).then(|| {
+        let (lo, hi) = teil.kasten();
+        (0..3).min_by(|a, b| (hi[*a] - lo[*a]).total_cmp(&(hi[*b] - lo[*b]))).unwrap_or(2)
+    });
+    // Flach liegend hat so eine Platte keine Überhänge
+    let druck = druck.filter(|d| Some(d.0) != durch);
     let a = Formauftrag {
         fest, lasten, halten: wahl("halten")?, rand: zahl("rand", 4.0), anteil: zahl("material", 30.0) / 100.0,
-        dicke: zahl("mindestdicke", 6.0), gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true),
+        dicke: zahl("mindestdicke", 6.0), gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true), durch, druck,
         elemente, runden, e_modul: stoff.1, leer: (form::LEER, form::LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3),
     };
     let f = a.bauen(&teil, |t, was| control::progress(t, was)).map_err(|e| fehler("material", e))?;
@@ -270,17 +301,21 @@ fn formen(p: &Value) -> Result<String, PluginError> {
     let weg = f.werte.iter().map(|w| w.0).fold(0.0, f32::max);
     let druck = f.werte.iter().map(|w| w.1).fold(0.0, f32::max);
     let reserve = stoff.2 / druck.max(1e-6);
+    let mut stand = zustand(weg, reserve);
+    if f.gerissen {
+        stand = tx!("Streben abgerissen: mehr Material oder kleinere Mindestdicke wählen; {stand}", "struts broken off: use more material or a smaller minimum thickness; {stand}");
+    }
     // Für „Letzte Form ändern“
     user_storage::set("form", &p.to_string())?;
     user_storage::set("werkzeug", "\"form\"")?;
-    ablegen(p, &f.netz, &tx!("Form {koerper}", "Shape {koerper}"),
-        &tx!("Form {koerper} ({anteil:.0} % Material, {})", "Shape {koerper} ({anteil:.0} % material, {})", zustand(weg, reserve)), &koerper, true)?;
+    ablegen(p, &f.netz, Some(&f.belastung), &tx!("Form {koerper}", "Shape {koerper}"),
+        &tx!("Form {koerper} ({anteil:.0} % Material, {stand})", "Shape {koerper} ({anteil:.0} % material, {stand})"), &koerper, true)?;
     Ok(json!({
         "material_prozent": (anteil * 10.0).round() / 10.0,
         "verformung_mm": f.werte.iter().map(|w| w.0).collect::<Vec<_>>(),
         "verformung_voll_mm": f.voll,
         "spannung_mpa": f.werte.iter().map(|w| w.1).collect::<Vec<_>>(),
-        "reserve": reserve,
+        "reserve": reserve, "streben_abgerissen": f.gerissen,
         "wuerfel_mm": f.schritt, "dreiecke": f.netz.d.len(), "lose_teile": f.lose, "cg": f.cg
     }).to_string())
 }
@@ -451,7 +486,7 @@ fn verbinden_eintrag(p: &Value) -> Result<String, PluginError> {
     user_storage::set("werkzeug", "\"verbinden\"")?;
     // „Verzweigte Streben“ gewünscht, ging hier aber nicht: das soll man am Namen sehen
     let ohne = if a.verzweigt && !f.verzweigt { tx!(", unverzweigt", ", not branched") } else { String::new() };
-    ablegen(p, &f.netz, &tx!("Verbindung", "Connection"),
+    ablegen(p, &f.netz, Some(&f.belastung), &tx!("Verbindung", "Connection"),
         &tx!("Verbindung ({gramm:.0} g, {}{ohne})", "Connection ({gramm:.0} g, {}{ohne})", zustand(weg, reserve)), &erstes, false)?;
     Ok(json!({
         "gramm": (gramm * 10.0).round() / 10.0,
@@ -486,6 +521,9 @@ fn wieder() -> Result<String, PluginError> {
     if let Some(e) = user_storage::get("ergebnis")?.and_then(|e| serde_json::from_str::<Value>(&e).ok()) {
         if e["original"] == koerper {
             let _ = run("browser.visibility", json!({"visible": false, "items": [e["koerper"]]}));
+            if e["farben"].as_array().is_some_and(|f| !f.is_empty()) {
+                let _ = run("browser.visibility", json!({"visible": false, "items": e["farben"]}));
+            }
         }
     }
     // Skripte haben keine Fenster; sie bekommen die Einstellungen zurück
@@ -558,7 +596,7 @@ fn bauen(p: &Value) -> Result<String, PluginError> {
     let e = a.bauen(&teil, h, |f, t| control::progress(f, t)).map_err(|e| fehler("staerke", e))?;
     let anteil = 100.0 * e.netz.volumen() / teil.volumen();
     let name = tx!("Gitter {koerper}", "Lattice {koerper}");
-    ablegen(p, &e.netz, &name, &tx!("{name} ({anteil:.0} % Material)", "{name} ({anteil:.0} % material)"), koerper, true)?;
+    ablegen(p, &e.netz, None, &name, &tx!("{name} ({anteil:.0} % Material)", "{name} ({anteil:.0} % material)"), koerper, true)?;
     Ok(json!({
         "material_prozent": (anteil * 10.0).round() / 10.0,
         "dreiecke": e.netz.d.len(),
@@ -568,6 +606,10 @@ fn bauen(p: &Value) -> Result<String, PluginError> {
 }
 
 fn einfuegen(p: &Value) -> Result<String, PluginError> {
+    let bunt = user_storage::get("farben")?.and_then(|t| serde_json::from_str::<Option<String>>(&t).ok().flatten());
+    if p["farben"] == true && bunt.is_none() {
+        return Err(fehler("farben", tx!("Zu dieser Form gibt es keine Farben. Bitte neu rechnen und dabei „Belastung in Farbe zeigen“ anhaken.", "There are no colours for this shape. Please compute it again with “Show stress in colour” ticked.")));
+    }
     let r = run("file.insert_mesh", json!({"path": format!("grant:{ABLAGE}/formwerk.gltf"), "up": "z"}))
         .map_err(|e| match e {
             PluginError::CommandFailed(f) if f.reason.contains("os error 2") =>
@@ -589,8 +631,21 @@ fn einfuegen(p: &Value) -> Result<String, PluginError> {
         // Nur ein sprechender Name, das Ergebnis steht auch ohne
         let _ = run("component.rename", json!({"component": r["component"], "name": name}));
     }
-    user_storage::set("ergebnis", &json!({"original": original, "koerper": koerper}).to_string())?;
-    Ok(json!({"koerper": koerper}).to_string())
+    let mut farben = Value::Null;
+    if let Some(titel) = bunt.filter(|_| p["farben"] == true) {
+        let r = run("file.insert_mesh", json!({"path": format!("grant:{ABLAGE}/farbe.gltf"), "up": "z"}))?;
+        farben = r["bodies"].clone();
+        if !r["component"].is_null() {
+            let _ = run("component.rename", json!({"component": r["component"], "name": titel}));
+        }
+        // Beide liegen genau aufeinander: die Form selbst ausblenden, sonst flimmert es
+        run("browser.visibility", json!({"visible": false, "items": [koerper]}))?;
+    }
+    // Bleibt das Original sichtbar, lässt SolidCraft das versteckte Feld weg; „Letzte Form ändern“
+    // braucht den Namen trotzdem
+    let zu = user_storage::get("original")?.and_then(|t| serde_json::from_str::<String>(&t).ok()).filter(|_| original.is_empty()).unwrap_or(original.to_string());
+    user_storage::set("ergebnis", &json!({"original": zu, "koerper": koerper, "farben": farben}).to_string())?;
+    Ok(json!({"koerper": koerper, "farben": farben}).to_string())
 }
 
 impl Guest for Plugin {

@@ -43,6 +43,15 @@ Tips
   the part; the very first run is slower.
 - Too bulky? Less material and thinner struts. Too delicate? The other way round.
 - If the part may also be pushed from the side, add a second force. Otherwise it is weak in that direction.
+- **Lies on the print bed:** pick the side that lies on the bed. The shape then avoids overhangs steeper than 45 degrees.
+  Bores and openings you drew yourself stay as they are.
+  Plates with “Same thickness everywhere” are best printed lying flat; then you do not need this choice.
+- **Show stress in colour:** also in Connect Bearings. Shows a coloured copy of the shape: blue carries little, red carries most.
+  The names of the coloured bodies are the scale in MPa. With several load cases the worst one counts at every spot. The shape
+  itself is hidden meanwhile: hide the stress and show the shape before saving or printing. These are guide values.
+- **Same thickness everywhere:** for plates. The shape looks cut out of the plate and holes go all the way through. The
+  plugin keeps it constant along the thinnest side of the design space.
+- Only part of a face is fixed or loaded? Draw a sketch on it and split the face with it (Split Face).
 - Prefer screw holes over a whole wall as fixed faces: every picked face keeps its rim.
 - Insert a result before you compute the next one. The exchange folder only holds the latest.
 

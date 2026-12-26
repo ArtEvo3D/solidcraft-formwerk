@@ -6,6 +6,7 @@
 
 use crate::bau::DREIECKE;
 use crate::fem::{Loeser, U, ecken};
+use crate::farbe::Belastung;
 use crate::form::{Form, Formauftrag, Gitternetz, weich, zelt};
 use crate::gitter::V;
 use crate::kern::{Genau, Netz, Raster, Stelle, dot, kreuz, sub};
@@ -1001,7 +1002,7 @@ impl Auftrag {
         // Grob im ganzen Block
         let f = Formauftrag {
             fest: Vec::new(), lasten: Vec::new(), halten: Vec::new(), filter: 0.7, rand: self.rand, anteil: 0.0, dicke: self.dicke,
-            gleich: self.gleich, elemente: 0, runden: (self.runden * 2 / 5).max(12), e_modul: self.e_modul,
+            gleich: self.gleich, durch: None, druck: None, elemente: 0, runden: (self.runden * 2 / 5).max(12), e_modul: self.e_modul,
             // Der Block ist fast leer: mit etwas mehr Rest darin bleibt das Gleichungssystem gutmütig
             leer: (1e-2, 3e-3), zuviel: 1.0, exponent: (1.0, 3.0), schritte: 50, scharf: 1.0, rest: (3e-2, 2e-2),
         };
@@ -1225,7 +1226,7 @@ impl Auftrag {
             .map(|(i, s)| *s || weich(&b.g.r, &feld, mitte_von(&b.g.r, *i as usize)) > grenze).collect();
         // Diese Zahlen sieht man am Ende, dafür darf der Löser länger arbeiten
         let werte = Formauftrag { schritte: 600, ..f }.nachrechnen(&b.g, &mut loeser, &b.lasten, &mut u, &da, &mut cg);
-        Ok(Form { netz, verzweigt: false, lose, schritt: b.g.r.h, werte, voll: voll_steif, cg })
+        Ok(Form { belastung: Belastung::neu(&b.g, &u, &da), gerissen: false, netz, verzweigt: false, lose, schritt: b.g.r.h, werte, voll: voll_steif, cg })
     }
 
     /// Verzweigte Finger zwischen den Lagern als Stabwerk
@@ -1582,13 +1583,13 @@ impl Auftrag {
         let mut u: Vec<U> = b.lasten.iter().map(|f| vec![[0.0; 3]; f.len()]).collect();
         let f = Formauftrag {
             fest: Vec::new(), lasten: Vec::new(), halten: Vec::new(), filter: 0.7, rand: self.rand, anteil: 0.0, dicke: self.dicke,
-            gleich: self.gleich, elemente: 0, runden: 0, e_modul: self.e_modul,
+            gleich: self.gleich, durch: None, druck: None, elemente: 0, runden: 0, e_modul: self.e_modul,
             leer: (1e-3, 1e-3), zuviel: 0.0, exponent: (3.0, 3.0), schritte: 900, scharf: 1.0, rest: (2e-2, 8e-3),
         };
         let x: Vec<f32> = da.iter().map(|d| f32::from(u8::from(*d))).collect();
         let voll_steif = f.optimieren(&b.g, &mut loeser, &b.lasten, &mut u, x.clone(), x.iter().sum(), &|_, _| ())?.voll;
         let werte = f.nachrechnen(&b.g, &mut loeser, &b.lasten, &mut u, &da, &mut cg);
-        Ok(Form { netz, verzweigt: true, lose, schritt: b.g.r.h, werte, voll: voll_steif, cg })
+        Ok(Form { belastung: Belastung::neu(&b.g, &u, &da), gerissen: false, netz, verzweigt: true, lose, schritt: b.g.r.h, werte, voll: voll_steif, cg })
     }
 
     /// Lager, die nicht mit der Last zusammenhängen, bekommen einen Steg auf dem kürzesten Weg.

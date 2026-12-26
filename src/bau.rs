@@ -270,7 +270,8 @@ impl Genau for Fein<'_> {
                 (self.stoff)(p, t, l(&self.f.haut), l(&self.f.dick))
             };
             let (a, b) = (wert(nr.0, ort.0, ta), wert(nr.1, ort.1, tb));
-            let s = (a / (a - b)).clamp(0.01, 0.99);
+            // Beide genau auf der Grenze (überall gleich dicke Formen): Mitte statt 0 / 0
+            let s = if a == b { 0.5 } else { (a / (a - b)).clamp(0.01, 0.99) };
             let p = [0, 1, 2].map(|k| ort.0[k] + (ort.1[k] - ort.0[k]) * s);
             return Stelle { p, n: [0.0; 3], teil: false };
         }

@@ -1,7 +1,7 @@
 {
  "id": "formwerk",
  "name": "Formwerk",
- "version": "0.6.1",
+ "version": "0.9.0",
  "min_host_version": "0.70.0",
  "description": "Leichtbau: generatives Design nach Kräften und Befestigungen, Lager um Hindernisse herum verbinden sowie Gitter im Bauteil (Gyroid, Waben, Stabgitter, Voronoi) mit fester Außenhaut.",
  "capabilities": [
@@ -64,7 +64,7 @@
       "fest": {
        "type": "array",
        "title": "Befestigung",
-       "description": "Flächen, die festsitzen, zum Beispiel die Schraubenlöcher",
+       "description": "Flächen, die festsitzen, zum Beispiel die Schraubenlöcher. Nur ein Stück einer Fläche? Vorher eine Skizze darauf zeichnen und die Fläche damit teilen (Split Face)",
        "maxItems": 60,
        "items": {
         "type": "object"
@@ -366,6 +366,48 @@
         ]
        }
       },
+      "druck": {
+       "type": "string",
+       "title": "Liegt beim Drucken auf",
+       "description": "Diese Seite des Bauraums liegt beim 3D-Druck auf der Platte. Die Form wächst dann so, dass sie kaum Stützen braucht. Rechnet länger",
+       "default": "nein",
+       "oneOf": [
+        {
+         "const": "nein",
+         "title": "Egal"
+        },
+        {
+         "const": "unten",
+         "title": "Unterseite (Z)"
+        },
+        {
+         "const": "oben",
+         "title": "Oberseite (Z)"
+        },
+        {
+         "const": "links",
+         "title": "Linke Seite (X)"
+        },
+        {
+         "const": "rechts",
+         "title": "Rechte Seite (X)"
+        },
+        {
+         "const": "vorn",
+         "title": "Vordere Seite (Y)"
+        },
+        {
+         "const": "hinten",
+         "title": "Hintere Seite (Y)"
+        }
+       ]
+      },
+      "flach": {
+       "type": "boolean",
+       "title": "Überall gleich dick",
+       "description": "Für Platten: die Form ist wie aus der Platte ausgeschnitten, mit geraden Kanten und Löchern ganz hindurch",
+       "default": false
+      },
       "gleich_x": {
        "type": "boolean",
        "title": "Links und rechts gleich (X)",
@@ -417,6 +459,12 @@
         }
        ],
        "x-solidcraft-section": "Rechnung"
+      },
+      "farben": {
+       "type": "boolean",
+       "title": "Belastung in Farbe zeigen",
+       "description": "Zeigt danach eine bunte Kopie: Blau trägt wenig, Rot am meisten. Die Form selbst ist dann ausgeblendet",
+       "default": false
       },
       "genauigkeit": {
        "type": "string",
@@ -1127,6 +1175,12 @@
        ],
        "x-solidcraft-section": "Rechnung"
       },
+      "farben": {
+       "type": "boolean",
+       "title": "Belastung in Farbe zeigen",
+       "description": "Zeigt danach eine bunte Kopie: Blau trägt wenig, Rot am meisten. Die Form selbst ist dann ausgeblendet",
+       "default": false
+      },
       "genauigkeit": {
        "type": "string",
        "title": "Genauigkeit",
@@ -1519,6 +1573,12 @@
         "field": "ausblenden",
         "eq": true
        }
+      },
+      "farben": {
+       "type": "boolean",
+       "title": "Belastung in Farbe zeigen",
+       "description": "Blendet die Form selbst aus und zeigt ihre bunte Kopie",
+       "default": false
       },
       "volumenkoerper": {
        "type": "boolean",
