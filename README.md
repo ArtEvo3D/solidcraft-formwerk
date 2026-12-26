@@ -45,6 +45,10 @@ Tips
   the part; the very first run is slower.
 - Too bulky? Less material and thinner struts. Too delicate? The other way round.
 - If the part may also be pushed from the side, add a second force. Otherwise it is weak in that direction.
+- **As light as possible:** set **Material** to this and enter the reserve you want, for example 3. The plugin then looks for
+  the lightest shape that still has it. It computes several shapes, so it takes longer. If the name says “lightest
+  shape at this strut thickness”, only thinner struts can make it lighter. “Lightest
+  shape found” means it ran out of time or attempts and an even lighter one may exist. Also in Connect Bearings.
 - **Lies on the print bed:** pick the side that lies on the bed. The shape then avoids overhangs steeper than 45 degrees.
   Bores and openings you drew yourself stay as they are.
   Plates with “Same thickness everywhere” are best printed lying flat; then you do not need this choice.
@@ -60,7 +64,9 @@ Tips
 ## Please note
 
 **Deflection, stress and reserve are rough guide values, not a strength certificate.** They come from a
-coarse cube model with ideally rigid supports. Layer adhesion, notches, fatigue and buckling are not included.
+coarse cube model with ideally rigid supports. The reserve is the smallest of three: the material itself, the print layers
+(plastics count half across the layers) and buckling of thin struts. The name says which one if it is not the material.
+Notches, fatigue, heat, creep under constant load and print quality are not included.
 Do not use the result for anything safety-relevant without a proper analysis and testing.
 
 - The result is a mesh: good for printing, but no longer parametric. Compute again after changing the original.

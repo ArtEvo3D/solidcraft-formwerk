@@ -16,7 +16,7 @@ const NIE: u32 = u32::MAX;
 pub struct Druck {
     /// Würfel von der Druckplatte an aufwärts
     reihe: Vec<u32>,
-    /// Die fünf Würfel darunter; der erste ist `NIE`, wenn der Würfel auf der Platte oder über einer
+    /// Die fünf Würfel darunter; der erste ist `NIE`, wenn der Würfel auf der wenn der Würfel auf der Platte, im festen Rand oder über einer
     /// Öffnung des Bauteils liegt (die hat der User so gezeichnet)
     unter: Vec<[u32; 5]>,
 }
@@ -31,9 +31,11 @@ impl Druck {
         let hoehe = |i: u32| { let z = ort(i)[achse]; if oben { n[achse] - 1 - z } else { z } };
         let mut reihe: Vec<u32> = (0..g.aktiv.len() as u32).collect();
         reihe.sort_by_key(|k| hoehe(g.aktiv[*k as usize]));
-        let unter = g.aktiv.iter().map(|i| {
+        let unter = g.aktiv.iter().zip(&g.stehen).map(|(i, steht)| {
             let mut c = ort(*i);
-            if hoehe(*i) == 0 {
+            // Der Rand um die gewählten Flächen bleibt immer ganz stehen. Rechnete er über Luft nur mit
+            // halber Dichte, lohnte sich die Verbindung zu ihm nicht, und genau dort risse das Teil
+            if hoehe(*i) == 0 || *steht {
                 return [NIE; 5];
             }
             c[achse] = if oben { c[achse] + 1 } else { c[achse] - 1 };

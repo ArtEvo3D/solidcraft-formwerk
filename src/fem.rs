@@ -465,6 +465,101 @@ impl Loeser {
         (hoechstens, punkt(&r, &r).sqrt() / ziel)
     }
 
+    /// Wie stark die Spannungen das Teil zum Ausweichen bringen: größter Wert von
+    /// φᵀ(-G)φ / φᵀKφ über alle Verformungen φ. Der Kehrwert sagt, mit welchem Vielfachen der Last es
+    /// knickt. `s` je Element: Spannung xx, yy, zz, xy, yz, zx. 0 = knickt nicht.
+    ///
+    /// LOBPCG mit einem Vektor: jeder Schritt sucht das beste φ unter dem bisherigen, der
+    /// vorkonditionierten Abweichung und der letzten Richtung.
+    pub fn knicken(&self, s: &[[f32; 6]], hoechstens: usize) -> f64 {
+        let st = &self.stufen[0];
+        // Genauer als `mal`: beim sanften Verbiegen schlanker Streben bewegen sich Nachbarn fast
+        // gleich, und mit einfacher Genauigkeit ginge der kleine Unterschied im Runden unter
+        let ke = steifigkeit(0.33).map(|z| z.map(f64::from));
+        let k_mal = |x: &U| -> U {
+            let mut y = vec![[0.0f64; 3]; x.len()];
+            for (k, e) in &st.el {
+                let o = x[ecke(k, 0)].map(f64::from);
+                let mut r = [0.0f64; 24];
+                for c in 1..8 {
+                    let w = x[ecke(k, c)];
+                    for i in 0..3 {
+                        let w = (f64::from(w[i]) - o[i]) * f64::from(*e);
+                        r.iter_mut().zip(&ke[3 * c + i]).for_each(|(r, k)| *r += k * w);
+                    }
+                }
+                for c in 0..8 {
+                    let y = &mut y[ecke(k, c)];
+                    (0..3).for_each(|i| y[i] += r[3 * c + i]);
+                }
+            }
+            y.iter().zip(&st.dia).map(|(y, d)| if d[0] == 0.0 { [0.0; 3] } else { y.map(|y| y as f32) }).collect()
+        };
+        // Mit den Steigungen in der Würfelmitte: φ soll ja ganze Streben verbiegen, nicht einzelne Würfel
+        let g_mal = |x: &U| {
+            let mut y = vec![[0.0f32; 3]; x.len()];
+            for ((k, _), s) in st.el.iter().zip(s).filter(|x| *x.1 != [0.0; 6]) {
+                let mut d = [[0.0f32; 3]; 3];
+                for c in 0..8 {
+                    let w = x[ecke(k, c)];
+                    (0..3).for_each(|a| { let z = if c >> a & 1 == 1 { 0.25 } else { -0.25 }; (0..3).for_each(|i| d[i][a] += w[i] * z) });
+                }
+                let t = d.map(|d| [d[0] * s[0] + d[1] * s[3] + d[2] * s[5], d[0] * s[3] + d[1] * s[1] + d[2] * s[4], d[0] * s[5] + d[1] * s[4] + d[2] * s[2]]);
+                for c in 0..8 {
+                    let y = &mut y[ecke(k, c)];
+                    (0..3).for_each(|a| { let z = if c >> a & 1 == 1 { 0.25 } else { -0.25 }; (0..3).for_each(|i| y[i] -= t[i][a] * z) });
+                }
+            }
+            y.iter_mut().zip(&st.dia).filter(|x| x.1[0] == 0.0).for_each(|x| *x.0 = [0.0; 3]);
+            y
+        };
+        let mischen = |v: &[&U], c: &[f64]| -> U {
+            (0..v[0].len()).map(|z| [0, 1, 2].map(|i| v.iter().zip(c).map(|(v, c)| v[z][i] * *c as f32).sum())).collect()
+        };
+        // Startwert: überall ein bisschen von allem, aber jedes Mal dasselbe
+        let mut zufall = 0x9e37_79b9u32;
+        let wild: U = st.dia.iter().map(|d| [0, 1, 2].map(|_| {
+            zufall ^= zufall << 13; zufall ^= zufall >> 17; zufall ^= zufall << 5;
+            if d[0] == 0.0 { 0.0 } else { zufall as f32 / u32::MAX as f32 - 0.5 }
+        })).collect();
+        // Je Vektor: er selbst, K mal ihn, -G mal ihn; auf Energie 1 gebracht
+        let fertig = |x: U| -> Option<[U; 3]> {
+            let k = k_mal(&x);
+            let e = punkt(&x, &k);
+            if !(e > 1e-30) { return None }
+            let c = [e.sqrt().recip()];
+            let a = g_mal(&x);
+            Some([mischen(&[&x], &c), mischen(&[&k], &c), mischen(&[&a], &c)])
+        };
+        let Some(mut x) = fertig(self.zyklus(0, &wild)) else { return 0.0 };
+        let mut p: Option<[U; 3]> = None;
+        let mut verlauf = vec![punkt(&x[0], &x[2])];
+        for schritt in 0..hoechstens {
+            let wert = *verlauf.last().unwrap();
+            let Some(w) = fertig(self.zyklus(0, &mischen(&[&x[2], &x[1]], &[1.0, -wert]))) else { break };
+            let mut v = vec![&x, &w];
+            v.extend(&p);
+            let n = v.len();
+            let paar = |q: usize| -> [[f64; 3]; 3] { std::array::from_fn(|i| std::array::from_fn(|j| if i < n && j < n { 0.5 * (punkt(&v[i][0], &v[j][q]) + punkt(&v[j][0], &v[i][q])) } else { 0.0 })) };
+            let (m, c) = groesster(paar(2), paar(1), n);
+            if !m.is_finite() { break }
+            let nur: Vec<f64> = c.iter().enumerate().map(|(i, c)| if i == 0 { 0.0 } else { *c }).collect();
+            let misch = |c: &[f64]| [0, 1, 2].map(|q| mischen(&v.iter().map(|v| &v[q]).collect::<Vec<_>>(), &c[..n]));
+            let neu = if schritt % 12 == 11 { fertig(mischen(&v.iter().map(|v| &v[0]).collect::<Vec<_>>(), &c[..n])) } else { Some(misch(&c)) };
+            let richtung = misch(&nur);
+            let e = punkt(&richtung[0], &richtung[1]);
+            let Some(neu) = neu else { break };
+            p = (e > 1e-14).then(|| { let c = [e.sqrt().recip()]; richtung.map(|r| mischen(&[&r], &c)) });
+            x = neu;
+            verlauf.push(m);
+            // Fertig, wenn sich über sechs Schritte fast nichts mehr tut
+            // Drückt nirgends etwas, kommt nie ein positiver Wert heraus
+            if verlauf.len() > 25 && m <= 0.0 { break }
+            if verlauf.len() > 8 && m > 0.0 && (m - verlauf[verlauf.len() - 7]).abs() < 0.004 * m { break }
+        }
+        verlauf.last().unwrap().max(0.0)
+    }
+
     /// Verformungsenergie je Element bei Steifigkeit 1: uᵀ K₀ u
     pub fn energie(&self, u: &U) -> Vec<f32> {
         let st = &self.stufen[0];
@@ -480,6 +575,49 @@ impl Loeser {
             r.iter().zip(&w).map(|(a, b)| a * b).sum::<f32>().max(0.0)
         }).collect()
     }
+}
+
+/// Größter Eigenwert von A c = m B c für die ersten `n` Zeilen (B positiv) samt c mit cᵀBc = 1.
+fn groesster(a: [[f64; 3]; 3], b: [[f64; 3]; 3], n: usize) -> (f64, [f64; 3]) {
+    // B = L Lᵀ; fast abhängige Richtungen bleiben draußen
+    let mut l = [[0.0f64; 3]; 3];
+    let mut gut = [false; 3];
+    for i in 0..n {
+        for j in 0..=i {
+            let s = b[i][j] - (0..j).map(|k| l[i][k] * l[j][k]).sum::<f64>();
+            if i == j {
+                gut[i] = s > 1e-7 * b[i][i];
+                l[i][i] = if gut[i] { s.sqrt() } else { 1.0 };
+                if !gut[i] { (0..i).for_each(|k| l[i][k] = 0.0) }
+            } else {
+                l[i][j] = if gut[j] { s / l[j][j] } else { 0.0 };
+            }
+        }
+    }
+    // M = L⁻¹ A L⁻ᵀ
+    let mut inv = [[0.0f64; 3]; 3];
+    for c in (0..n).filter(|c| gut[*c]) {
+        for i in c..n {
+            let s = f64::from(u8::from(i == c)) - (c..i).map(|k| l[i][k] * inv[k][c]).sum::<f64>();
+            inv[i][c] = if gut[i] { s / l[i][i] } else { 0.0 };
+        }
+    }
+    let mut m = [[0.0f64; 3]; 3];
+    for i in 0..n { for j in 0..n { for p in 0..n { for q in 0..n { m[i][j] += inv[i][p] * a[p][q] * inv[j][q]; } } } }
+    // Jacobi
+    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    for _ in 0..12 {
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            if q >= n || m[p][q].abs() < 1e-300 { continue }
+            let t = 0.5 * (2.0 * m[p][q]).atan2(m[q][q] - m[p][p]);
+            let (si, co) = t.sin_cos();
+            for k in 0..3 { let (x, y) = (m[k][p], m[k][q]); (m[k][p], m[k][q]) = (co * x - si * y, si * x + co * y); }
+            for k in 0..3 { let (x, y) = (m[p][k], m[q][k]); (m[p][k], m[q][k]) = (co * x - si * y, si * x + co * y); }
+            for k in 0..3 { let (x, y) = (v[k][p], v[k][q]); (v[k][p], v[k][q]) = (co * x - si * y, si * x + co * y); }
+        }
+    }
+    let z = (0..n).filter(|i| gut[*i]).max_by(|x, y| m[*x][*x].total_cmp(&m[*y][*y])).unwrap_or(0);
+    (m[z][z], std::array::from_fn(|i| (0..n).map(|k| inv[k][i] * v[k][z]).sum()))
 }
 
 #[cfg(test)]
@@ -521,6 +659,21 @@ mod tests {
         for i in 0..24 {
             let soll: f32 = (0..24).map(|j| 2.0 * l.ke[i][j] * u[j / 3][j % 3]).sum();
             assert!((y[i / 3][i % 3] - soll).abs() < 1e-4, "{i}: {} {soll}", y[i / 3][i % 3]);
+        }
+    }
+
+    #[test]
+    fn groesster_eigenwert() {
+        let b = [[2.0, 0.3, 0.1], [0.3, 1.0, 0.2], [0.1, 0.2, 1.5]];
+        let a = [[1.0, 0.5, 0.0], [0.5, -3.0, 0.7], [0.0, 0.7, 2.0]];
+        let (m, c) = groesster(a, b, 3);
+        let mal = |k: &[[f64; 3]; 3], i: usize| (0..3).map(|j| k[i][j] * c[j]).sum::<f64>();
+        (0..3).for_each(|i| assert!((mal(&a, i) - m * mal(&b, i)).abs() < 1e-9));
+        // Größer geht es mit keiner anderen Richtung
+        for i in 0..200 {
+            let r = [(i as f64).sin(), (i as f64 * 1.7).cos(), (i as f64 * 0.31).sin()];
+            let q = |k: &[[f64; 3]; 3]| (0..3).map(|x| (0..3).map(|y| r[x] * k[x][y] * r[y]).sum::<f64>()).sum::<f64>();
+            assert!(q(&a) / q(&b) < m + 1e-9);
         }
     }
 

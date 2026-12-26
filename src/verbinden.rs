@@ -291,6 +291,8 @@ pub struct Auftrag {
     pub elemente: usize,
     pub runden: usize,
     pub e_modul: f32,
+    /// Achse, in der beim Drucken die Schichten gestapelt sind; nur für die Reserve
+    pub stapel: Option<usize>,
     /// Statt weniger dicker lieber mehrere dünne Streben, die sich verzweigen
     pub verzweigt: bool,
 }
@@ -1004,7 +1006,7 @@ impl Auftrag {
             fest: Vec::new(), lasten: Vec::new(), halten: Vec::new(), filter: 0.7, rand: self.rand, anteil: 0.0, dicke: self.dicke,
             gleich: self.gleich, durch: None, druck: None, elemente: 0, runden: (self.runden * 2 / 5).max(12), e_modul: self.e_modul,
             // Der Block ist fast leer: mit etwas mehr Rest darin bleibt das Gleichungssystem gutmütig
-            leer: (1e-2, 3e-3), zuviel: 1.0, exponent: (1.0, 3.0), schritte: 50, scharf: 1.0, rest: (3e-2, 2e-2),
+            leer: (1e-2, 3e-3), zuviel: 1.0, exponent: (1.0, 3.0), schritte: 50, scharf: 1.0, rest: (3e-2, 2e-2), verbraucht: || 0.0, sucht: false,
         };
         let start = |g: &Gitternetz, x: &dyn Fn(V) -> f32| -> Vec<f32> {
             g.aktiv.iter().zip(&g.stehen).map(|(i, s)| if *s { 1.0 } else { x(mitte_von(&g.r, *i as usize)).clamp(0.02, 1.0) }).collect()
@@ -1021,7 +1023,7 @@ impl Auftrag {
             let mut u: Vec<U> = a.lasten.iter().map(|f| vec![[0.0; 3]; f.len()]).collect();
             let gleich = grob_streben / (a.g.aktiv.len() as f32 * a.g.r.h.powi(3));
             let von = 0.06 + 0.07 * versuch as f32;
-            let grob = f.optimieren(&a.g, &mut loeser, &a.lasten, &mut u, start(&a.g, &|_| gleich), ziel(&a.g, grob_streben), &|t, was| melden(von + 0.07 * t, was))?;
+            let grob = f.optimieren(&a.g, &mut loeser, &a.lasten, &mut u, start(&a.g, &|_| gleich), ziel(&a.g, grob_streben), false, &|t, was| melden(von + 0.07 * t, was))?;
             cg += grob.cg;
             // Mit zu wenig Material reißt die grobe Form manchmal mitten im Weg der Kraft ab. Die
             // feine Rechnung käme davon nicht mehr los, also lieber noch einmal mit mehr
@@ -1107,11 +1109,11 @@ impl Auftrag {
         let h = (zahl as f32 * a.g.r.h.powi(3) / self.elemente as f32).cbrt()
             .max((d[0] * d[1] * d[2] / 700_000.0).cbrt()).max(self.dicke / 6.0).min(a.g.r.h);
         let mut b = self.stufe(&raum, kasten, h, band).map_err(|e| if e.is_empty() { tx!("Die Streben sind für diese Rechnung zu dünn. Dickere Streben oder mehr Genauigkeit wählen.", "The struts are too thin for this calculation. Choose thicker struts or a finer accuracy.") } else { e })?;
-        let f = Formauftrag { runden: self.runden, exponent: (2.0, 3.0), schritte: 80, scharf: 8.0, zuviel: 0.0, leer: (1e-2, 1e-3), rest: (2e-2, 8e-3), ..f };
+        let f = Formauftrag { runden: self.runden, exponent: (2.0, 3.0), schritte: 80, scharf: 8.0, zuviel: 0.0, leer: (1e-2, 1e-3), rest: (2e-2, 8e-3), verbraucht: || 0.0, sucht: false, ..f };
         let mut loeser = Loeser::neu(b.g.r.n, &b.g.knoten, b.fest.clone());
         let mut u: Vec<U> = b.lasten.iter().map(|f| vec![[0.0; 3]; f.len()]).collect();
         let vorher = start(&b.g, &|p| weich(&a.g.r, &dichte, p));
-        let mut fein = f.optimieren(&b.g, &mut loeser, &b.lasten, &mut u, vorher, ziel(&b.g, streben), &|t, was| melden(0.3 + 0.4 * t, was))?;
+        let mut fein = f.optimieren(&b.g, &mut loeser, &b.lasten, &mut u, vorher, ziel(&b.g, streben), false, &|t, was| melden(0.3 + 0.4 * t, was))?;
         cg += fein.cg;
         let voll_steif = fein.voll;
         let mut feld;
@@ -1143,7 +1145,7 @@ impl Auftrag {
             }
             let vorher = b.g.stehen.iter().zip(&fein.dichte).map(|(s, d)| if *s { 1.0 } else { d.clamp(0.02, 1.0) }).collect();
             let von = 0.7 + 0.08 * durchgang as f32;
-            fein = f.optimieren(&b.g, &mut loeser, &b.lasten, &mut u, vorher, ziel(&b.g, streben), &|t, was| melden(von + 0.08 * t, was))?;
+            fein = f.optimieren(&b.g, &mut loeser, &b.lasten, &mut u, vorher, ziel(&b.g, streben), false, &|t, was| melden(von + 0.08 * t, was))?;
             cg += fein.cg;
             durchgang += 1;
         }
@@ -1225,8 +1227,10 @@ impl Auftrag {
         let da: Vec<bool> = b.g.aktiv.iter().zip(&b.g.stehen)
             .map(|(i, s)| *s || weich(&b.g.r, &feld, mitte_von(&b.g.r, *i as usize)) > grenze).collect();
         // Diese Zahlen sieht man am Ende, dafür darf der Löser länger arbeiten
-        let werte = Formauftrag { schritte: 600, ..f }.nachrechnen(&b.g, &mut loeser, &b.lasten, &mut u, &da, &mut cg);
-        Ok(Form { belastung: Belastung::neu(&b.g, &u, &da), gerissen: false, netz, verzweigt: false, lose, schritt: b.g.r.h, werte, voll: voll_steif, cg })
+        let f = Formauftrag { schritte: 600, ..f };
+        let werte = f.nachrechnen(&b.g, &mut loeser, &b.lasten, &mut u, &da, &mut cg);
+        let zusatz = f.zusatz(&b.g, &loeser, &u, &da, self.stapel);
+        Ok(Form { belastung: Belastung::neu(&b.g, &u, &da), gerissen: false, netz, verzweigt: false, lose, schritt: b.g.r.h, werte, zusatz, voll: voll_steif, cg })
     }
 
     /// Verzweigte Finger zwischen den Lagern als Stabwerk
@@ -1584,12 +1588,13 @@ impl Auftrag {
         let f = Formauftrag {
             fest: Vec::new(), lasten: Vec::new(), halten: Vec::new(), filter: 0.7, rand: self.rand, anteil: 0.0, dicke: self.dicke,
             gleich: self.gleich, durch: None, druck: None, elemente: 0, runden: 0, e_modul: self.e_modul,
-            leer: (1e-3, 1e-3), zuviel: 0.0, exponent: (3.0, 3.0), schritte: 900, scharf: 1.0, rest: (2e-2, 8e-3),
+            leer: (1e-3, 1e-3), zuviel: 0.0, exponent: (3.0, 3.0), schritte: 900, scharf: 1.0, rest: (2e-2, 8e-3), verbraucht: || 0.0, sucht: false,
         };
         let x: Vec<f32> = da.iter().map(|d| f32::from(u8::from(*d))).collect();
-        let voll_steif = f.optimieren(&b.g, &mut loeser, &b.lasten, &mut u, x.clone(), x.iter().sum(), &|_, _| ())?.voll;
+        let voll_steif = f.optimieren(&b.g, &mut loeser, &b.lasten, &mut u, x.clone(), x.iter().sum(), false, &|_, _| ())?.voll;
         let werte = f.nachrechnen(&b.g, &mut loeser, &b.lasten, &mut u, &da, &mut cg);
-        Ok(Form { belastung: Belastung::neu(&b.g, &u, &da), gerissen: false, netz, verzweigt: true, lose, schritt: b.g.r.h, werte, voll: voll_steif, cg })
+        let zusatz = f.zusatz(&b.g, &loeser, &u, &da, self.stapel);
+        Ok(Form { belastung: Belastung::neu(&b.g, &u, &da), gerissen: false, netz, verzweigt: true, lose, schritt: b.g.r.h, werte, zusatz, voll: voll_steif, cg })
     }
 
     /// Lager, die nicht mit der Last zusammenhängen, bekommen einen Steg auf dem kürzesten Weg.
@@ -1997,7 +2002,7 @@ mod tests {
         Auftrag {
             lager: vec![bolzen("L1", [-190.0, -42.5, 0.0], y, 12.5, 10.0), bolzen("L2", [-190.0, 42.5, 0.0], y, 12.5, 10.0), bolzen("L3", [0.0, -42.5, 0.0], y, 12.5, 15.0)],
             fest: vec![0, 1], lasten: vec![(vec![2], [0.0, 0.0, 500.0]), (vec![2], [0.0, 150.0, 0.0])], hindernisse: vec![rad], abstand: 4.0, rand: 5.0, dicke: 8.0,
-            menge: Menge::Streben(1.0), zugang: true, eben: true, gleich: [false; 3], platz: 0.0, elemente: 18_000, runden: 30, e_modul: 2800.0, verzweigt: false,
+            menge: Menge::Streben(1.0), zugang: true, eben: true, gleich: [false; 3], platz: 0.0, elemente: 18_000, runden: 30, e_modul: 2800.0, stapel: None, verzweigt: false,
         }
     }
 

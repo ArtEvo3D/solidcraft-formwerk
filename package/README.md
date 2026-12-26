@@ -32,6 +32,10 @@ Tipps
 - Zuerst „Grob“ probieren, dann „Mittel“ oder „Fein“.
 - Klobig? Weniger Material und kleinere Strebendicke. Zu zart? Umgekehrt.
 - Kommt die Kraft auch mal von der Seite, eine zweite Kraft anlegen. Sonst ist das Teil dort schwach.
+- **So leicht wie möglich:** bei „Material“ einstellen und die gewünschte Reserve eintragen, zum Beispiel 3. Das Plugin sucht dann
+  die leichteste Form, die das noch schafft. Es rechnet mehrere Formen, das dauert länger. Steht im Namen „leichteste Form bei
+  dieser Strebendicke“, geht es nur mit kleinerer Strebendicke noch leichter. „Leichteste
+  gefundene Form“ heißt: Zeit oder Versuche waren zu Ende, vielleicht geht es noch leichter. Gibt es auch bei „Lager verbinden“.
 - **Liegt beim Drucken auf:** wähle die Seite, die auf der Druckplatte liegt. Die Form vermeidet dann Überhänge über 45 Grad.
   Bohrungen und Öffnungen, die du selbst gezeichnet hast, bleiben, wie sie sind.
   Platten mit „Überall gleich dick“ druckst du am besten flach liegend, dann brauchst du die Wahl nicht.
@@ -45,8 +49,10 @@ Tipps
 - „Gibt … mm nach“ meint die Stelle, an der die Kraft angreift.
 - Immer nur eine Rechnung auf einmal, und das Ergebnis einfügen, bevor die nächste startet: Der Ordner
   „ablage“ enthält nur das letzte Ergebnis.
-- Verformung und Reserve sind **Richtwerte** aus einem Würfelmodell: fest eingespannt, ohne Schichthaftung,
-  Kerben, Dauerlast oder Knicken. Für alles, wovon Sicherheit abhängt, richtig nachrechnen und testen.
+- Die Reserve ist die kleinste aus dreien: Werkstoff, Druckschichten (Kunststoff zählt quer dazu nur halb) und Knicken dünner
+  Streben. Ist es nicht der Werkstoff, steht der Grund im Namen.
+- Verformung und Reserve sind **Richtwerte** aus einem Würfelmodell: fest eingespannt, ohne Kerben, Dauerlast,
+  Wärme und Druckqualität. Für alles, wovon Sicherheit abhängt, richtig nachrechnen und testen.
 
 ## Lager verbinden
 

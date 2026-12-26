@@ -20,6 +20,7 @@ mod fem;
 mod form;
 mod gitter;
 mod kern;
+mod leicht;
 mod verbinden;
 
 wit_bindgen::generate!({ path: "wit", world: "formwerk" });
@@ -28,9 +29,10 @@ use bau::{Auftrag, Haut, Verlauf};
 use craft::plugin::types::{FieldFailure, PluginError};
 use craft::plugin::{commands, control, files, forms, user_storage};
 use exports::craft::plugin::entry::Guest;
-use form::{Formauftrag, Last};
+use form::{Form, Formauftrag, Last};
 use gitter::{Art, Gitter, V};
 use kern::Netz;
+use leicht::{Ausgang, Suche, Versuch};
 use verbinden::{Lager, Menge, Zylinder};
 use serde_json::{Value, json};
 use std::fmt::Write;
@@ -225,18 +227,98 @@ fn ablegen(p: &Value, netz: &Netz, belastung: Option<&farbe::Belastung>, name: &
     Ok(())
 }
 
-/// Werkstoffe: Name, E-Modul (MPa), Festigkeit (MPa, gedruckt eher vorsichtig), Dichte (g/cm³)
-const STOFFE: [(&str, f32, f32, f32); 7] = [
-    ("pla", 2800.0, 40.0, 1.24), ("petg", 1900.0, 35.0, 1.27), ("abs", 1900.0, 30.0, 1.05), ("nylon", 1400.0, 35.0, 1.13),
-    ("alu", 70_000.0, 200.0, 2.7), ("stahl", 210_000.0, 235.0, 7.85), ("titan", 114_000.0, 830.0, 4.43),
+/// Werkstoffe: Name, E-Modul (MPa), Festigkeit (MPa, gedruckt eher vorsichtig), Dichte (g/cm³) und
+/// welcher Teil der Festigkeit quer zu den Druckschichten übrig bleibt (Metall: alles)
+type Stoff = (&'static str, f32, f32, f32, f32);
+const STOFFE: [Stoff; 7] = [
+    ("pla", 2800.0, 40.0, 1.24, 0.5), ("petg", 1900.0, 35.0, 1.27, 0.5), ("abs", 1900.0, 30.0, 1.05, 0.5), ("nylon", 1400.0, 35.0, 1.13, 0.5),
+    ("alu", 70_000.0, 200.0, 2.7, 1.0), ("stahl", 210_000.0, 235.0, 7.85, 1.0), ("titan", 114_000.0, 830.0, 4.43, 1.0),
 ];
 
-fn stoff_aus(p: &Value) -> &'static (&'static str, f32, f32, f32) {
+fn stoff_aus(p: &Value) -> &'static Stoff {
     STOFFE.iter().find(|s| Some(s.0) == p["werkstoff"].as_str()).unwrap_or(&STOFFE[0])
 }
 
-/// „gibt 0,3 mm nach, Reserve 4,5-fach“
-fn zustand(weg: f32, reserve: f32) -> String {
+/// Wie weit die Kraft noch steigen dürfte: bis der Werkstoff nachgibt, bis Druckschichten
+/// auseinandergehen und bis etwas wegknickt
+struct Reserve { stoff: f32, schichten: f32, knicken: f32 }
+
+impl Reserve {
+    fn von(f: &Form, s: &Stoff) -> Reserve {
+        let hoch = |w: &mut dyn Iterator<Item = f32>| w.fold(1e-6, f32::max);
+        Reserve {
+            stoff: s.2 / hoch(&mut f.werte.iter().map(|w| w.1)),
+            schichten: if s.4 < 1.0 { s.4 * s.2 / hoch(&mut f.zusatz.iter().map(|z| z.0)) } else { f32::INFINITY },
+            knicken: f.zusatz.iter().map(|z| z.1).fold(f32::INFINITY, f32::min),
+        }
+    }
+
+    fn kleinste(&self) -> f32 { self.stoff.min(self.schichten).min(self.knicken) }
+
+    /// Woran es zuerst scheitert, für Skripte
+    fn grund(&self) -> &'static str {
+        let k = self.kleinste();
+        if k == self.stoff { "werkstoff" } else if k == self.schichten { "schichten" } else { "knicken" }
+    }
+
+    fn eintragen(&self, aus: &mut Value) {
+        // Unendlich gibt es in JSON nicht
+        let zahl = |x: f32| if x < 1e5 { json!(x) } else { Value::Null };
+        aus["reserve"] = json!(self.kleinste());
+        aus["reserve_werkstoff"] = zahl(self.stoff);
+        aus["reserve_schichten"] = zahl(self.schichten);
+        aus["reserve_knicken"] = zahl(self.knicken);
+        aus["grenze_durch"] = json!(self.grund());
+    }
+}
+
+/// Zeit und Rechenbudget, das schon verbraucht ist (0..1)
+fn verbraucht() -> f32 {
+    let u = control::usage();
+    let teil = |a: u64, b: u64| if b > 0 { a as f32 / b as f32 } else { 0.0 };
+    teil(u.elapsed_ms, u.deadline_ms).max(teil(u.fuel_used, u.fuel_limit))
+}
+
+/// „So leicht wie möglich“: `bauen(menge, fein, melden)` rechnet eine Form.
+fn leichteste(p: &Value, stoff: &Stoff, (start, grenzen, feiner): (f32, (f32, f32), f32), mut bauen: impl FnMut(f32, bool, &dyn Fn(f32, &str)) -> Result<Form, String>) -> Result<(Form, Ausgang), String> {
+    let reserve = p["reserve"].as_f64().map_or(3.0, |x| x as f32).max(1.0);
+    let suche = Suche { start, grenzen, reserve, zweistufig: feiner > 1.0, feiner };
+    let mut nummer = 0;
+    let (v, a) = suche.los(|menge, fein, (von, lang)| {
+        nummer += 1;
+        let form = bauen(menge, fein, &|t, was| control::progress(von + lang * t, &tx!("Versuch {nummer}: {was}", "Attempt {nummer}: {was}")))?;
+        if form.gerissen { return Err(tx!("Mit so wenig Material reißen die Streben ab.", "The struts break off with so little material.")) }
+        Ok(Versuch { reserve: Reserve::von(&form, stoff).kleinste(), volumen: form.netz.volumen() as f32, form })
+    }, verbraucht)?;
+    Ok((v.form, a))
+}
+
+/// Was die Suche nach der leichtesten Form dazu sagt, vorn an den Namen
+fn suchtext(a: Option<Ausgang>) -> String {
+    match a {
+        None => String::new(),
+        Some(Ausgang::Gefunden) => tx!("leichteste Form, ", "lightest shape, "),
+        Some(Ausgang::Duennste) => tx!("leichteste Form bei dieser Strebendicke, ", "lightest shape at this strut thickness, "),
+        Some(Ausgang::Bisher) => tx!("leichteste gefundene Form, ", "lightest shape found, "),
+        Some(Ausgang::Zuwenig) => tx!("gewünschte Reserve nicht erreicht, ", "wanted reserve not reached, "),
+    }
+}
+
+fn suchwort(a: Option<Ausgang>) -> Value {
+    a.map_or(Value::Null, |a| json!(match a { Ausgang::Gefunden => "gefunden", Ausgang::Duennste => "strebendicke", Ausgang::Bisher => "abgebrochen", Ausgang::Zuwenig => "nicht_erreicht" }))
+}
+
+/// „gibt 0,3 mm nach, Reserve 4,5-fach quer zu den Schichten“
+fn zustand(weg: f32, r: &Reserve) -> String {
+    let wo = match r.grund() {
+        "schichten" => tx!(" (Druckschichten)", " (print layers)"),
+        "knicken" => tx!(" (Knicken)", " (buckling)"),
+        _ => String::new(),
+    };
+    zustand_text(weg, r.kleinste()) + &wo
+}
+
+fn zustand_text(weg: f32, reserve: f32) -> String {
     let komma = |x: f32| if cfg!(feature = "englisch") { x.to_string() } else { x.to_string().replace('.', ",") };
     let rund = |x: f32, n: f32| (x * n).round() / n;
     tx!("gibt {} mm nach, Reserve {}-fach", "gives {} mm, reserve {}x", komma(rund(weg, 100.0)),
@@ -291,33 +373,44 @@ fn formen(p: &Value) -> Result<String, PluginError> {
     });
     // Flach liegend hat so eine Platte keine Überhänge
     let druck = druck.filter(|d| Some(d.0) != durch);
-    let a = Formauftrag {
+    let mut a = Formauftrag {
         fest, lasten, halten: wahl("halten")?, rand: zahl("rand", 4.0), anteil: zahl("material", 30.0) / 100.0,
         dicke: zahl("mindestdicke", 6.0), gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true), durch, druck,
-        elemente, runden, e_modul: stoff.1, leer: (form::LEER, form::LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3),
+        elemente, runden, e_modul: stoff.1, leer: (form::LEER, form::LEER), zuviel: 0.0, filter: 0.7, exponent: (1.5, 3.0), schritte: 60, scharf: 8.0, rest: (1e-2, 4e-3), verbraucht, sucht: p["menge"] == "leicht",
     };
-    let f = a.bauen(&teil, |t, was| control::progress(t, was)).map_err(|e| fehler("material", e))?;
+    let (f, ausgang) = if p["menge"] == "leicht" {
+        // Zum Einkreisen reicht „Grob“
+        let feiner = if elemente > 18_000 { elemente as f32 * runden as f32 / (18_000.0 * 30.0) } else { 1.0 };
+        let (f, a) = leichteste(p, stoff, (0.25, (0.04, 0.8), feiner), |menge, fein, melden| {
+            (a.anteil, a.elemente, a.runden) = if fein { (menge, elemente, runden) } else { (menge, 18_000, 30) };
+            a.bauen(&teil, melden)
+        }).map_err(|e| fehler("reserve", e))?;
+        (f, Some(a))
+    } else {
+        (a.bauen(&teil, |t, was| control::progress(t, was)).map_err(|e| fehler("material", e))?, None)
+    };
     let anteil = 100.0 * f.netz.volumen() / teil.volumen();
     let weg = f.werte.iter().map(|w| w.0).fold(0.0, f32::max);
-    let druck = f.werte.iter().map(|w| w.1).fold(0.0, f32::max);
-    let reserve = stoff.2 / druck.max(1e-6);
-    let mut stand = zustand(weg, reserve);
+    let reserve = Reserve::von(&f, stoff);
+    let mut stand = suchtext(ausgang) + &zustand(weg, &reserve);
     if f.gerissen {
-        stand = tx!("Streben abgerissen: mehr Material oder kleinere Mindestdicke wählen; {stand}", "struts broken off: use more material or a smaller minimum thickness; {stand}");
+        stand = tx!("Streben abgerissen: mehr Material oder kleinere Mindestdicke wählen", "struts broken off: use more material or a smaller minimum thickness");
     }
     // Für „Letzte Form ändern“
     user_storage::set("form", &p.to_string())?;
     user_storage::set("werkzeug", "\"form\"")?;
     ablegen(p, &f.netz, Some(&f.belastung), &tx!("Form {koerper}", "Shape {koerper}"),
         &tx!("Form {koerper} ({anteil:.0} % Material, {stand})", "Shape {koerper} ({anteil:.0} % material, {stand})"), &koerper, true)?;
-    Ok(json!({
-        "material_prozent": (anteil * 10.0).round() / 10.0,
+    let mut aus = json!({
+        "material_prozent": (anteil * 10.0).round() / 10.0, "suche": suchwort(ausgang),
         "verformung_mm": f.werte.iter().map(|w| w.0).collect::<Vec<_>>(),
         "verformung_voll_mm": f.voll,
         "spannung_mpa": f.werte.iter().map(|w| w.1).collect::<Vec<_>>(),
-        "reserve": reserve, "streben_abgerissen": f.gerissen,
+        "streben_abgerissen": f.gerissen, "budget_verbraucht": verbraucht(),
         "wuerfel_mm": f.schritt, "dreiecke": f.netz.d.len(), "lose_teile": f.lose, "cg": f.cg
-    }).to_string())
+    });
+    reserve.eintragen(&mut aus);
+    Ok(aus.to_string())
 }
 
 fn name_von(wahl: &Value) -> Option<&str> { wahl["body"].as_str().or(wahl["name"].as_str()) }
@@ -475,27 +568,39 @@ fn verbinden_eintrag(p: &Value) -> Result<String, PluginError> {
     let mut a = verbinden::Auftrag {
         lager, fest, lasten, hindernisse, abstand: zahl("abstand", 3.0), rand: zahl("rand", 4.0), dicke: zahl("mindestdicke", 6.0),
         menge, zugang: p["zugang"] != false, eben: p["eben"] != false,
-        gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true), platz: zahl("platz", 0.0), elemente, runden, e_modul: stoff.1, verzweigt: p["verzweigt"] == true,
+        gleich: ["gleich_x", "gleich_y", "gleich_z"].map(|n| p[n] == true), platz: zahl("platz", 0.0), elemente, runden, e_modul: stoff.1,
+        stapel: match p["schichten"].as_str() { Some("x") => Some(0), Some("y") => Some(1), Some("z") => Some(2), _ => None }, verzweigt: p["verzweigt"] == true,
     };
     a.naehte_schliessen();
-    let f = a.bauen(|t, was| control::progress(t, was)).map_err(|e| fehler("fest", e))?;
+    let (f, ausgang) = if p["menge"] == "leicht" {
+        let feiner = if elemente > 16_000 { elemente as f32 * runden as f32 / (16_000.0 * 24.0) } else { 1.0 };
+        let (f, a) = leichteste(p, stoff, (0.6, (0.05, 5.0), feiner), |menge, fein, melden| {
+            (a.menge, a.elemente, a.runden) = if fein { (Menge::Streben(menge), elemente, runden) } else { (Menge::Streben(menge), 16_000, 24) };
+            a.bauen(melden)
+        }).map_err(|e| fehler("fest", e))?;
+        (f, Some(a))
+    } else {
+        (a.bauen(|t, was| control::progress(t, was)).map_err(|e| fehler("fest", e))?, None)
+    };
     let gramm = f.netz.volumen() as f32 / 1000.0 * stoff.3;
     let weg = f.werte.iter().take(gewollt).map(|w| w.0).fold(0.0, f32::max);
-    let reserve = stoff.2 / f.werte.iter().map(|w| w.1).fold(0.0, f32::max).max(1e-6);
+    let reserve = Reserve::von(&f, stoff);
     user_storage::set("form", &p.to_string())?;
     user_storage::set("werkzeug", "\"verbinden\"")?;
     // „Verzweigte Streben“ gewünscht, ging hier aber nicht: das soll man am Namen sehen
     let ohne = if a.verzweigt && !f.verzweigt { tx!(", unverzweigt", ", not branched") } else { String::new() };
     ablegen(p, &f.netz, Some(&f.belastung), &tx!("Verbindung", "Connection"),
-        &tx!("Verbindung ({gramm:.0} g, {}{ohne})", "Connection ({gramm:.0} g, {}{ohne})", zustand(weg, reserve)), &erstes, false)?;
-    Ok(json!({
-        "gramm": (gramm * 10.0).round() / 10.0,
+        &tx!("Verbindung ({gramm:.0} g, {}{ohne})", "Connection ({gramm:.0} g, {}{ohne})", suchtext(ausgang) + &zustand(weg, &reserve)), &erstes, false)?;
+    let mut aus = json!({
+        "gramm": (gramm * 10.0).round() / 10.0, "suche": suchwort(ausgang), "budget_verbraucht": verbraucht(),
         "verformung_mm": f.werte.iter().map(|w| w.0).collect::<Vec<_>>(),
         "spannung_mpa": f.werte.iter().map(|w| w.1).collect::<Vec<_>>(),
-        "reserve": reserve, "verzweigt": f.verzweigt,
+        "verzweigt": f.verzweigt,
         "runde_lager": a.lager.iter().filter(|l| l.rund.is_some()).count(),
         "wuerfel_mm": f.schritt, "dreiecke": f.netz.d.len(), "lose_teile": f.lose, "cg": f.cg
-    }).to_string())
+    });
+    reserve.eintragen(&mut aus);
+    Ok(aus.to_string())
 }
 
 /// Öffnet „Generatives Design“ oder „Lager verbinden“ mit allem, was beim letzten Mal eingestellt war.

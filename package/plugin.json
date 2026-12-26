@@ -1,7 +1,7 @@
 {
  "id": "formwerk",
  "name": "Formwerk",
- "version": "0.9.0",
+ "version": "0.10.2",
  "min_host_version": "0.70.0",
  "description": "Leichtbau: generatives Design nach Kräften und Befestigungen, Lager um Hindernisse herum verbinden sowie Gitter im Bauteil (Gyroid, Waben, Stabgitter, Voronoi) mit fester Außenhaut.",
  "capabilities": [
@@ -324,6 +324,22 @@
         "eq": "4"
        }
       },
+      "menge": {
+       "type": "string",
+       "title": "Material",
+       "default": "anteil",
+       "oneOf": [
+        {
+         "const": "anteil",
+         "title": "Anteil vorgeben"
+        },
+        {
+         "const": "leicht",
+         "title": "So leicht wie möglich"
+        }
+       ],
+       "x-solidcraft-section": "Form"
+      },
       "material": {
        "type": "number",
        "title": "Material übrig lassen (%)",
@@ -331,7 +347,22 @@
        "default": 30,
        "minimum": 5,
        "maximum": 80,
-       "x-solidcraft-section": "Form"
+       "x-solidcraft-visible-when": {
+        "field": "menge",
+        "eq": "anteil"
+       }
+      },
+      "reserve": {
+       "type": "number",
+       "title": "Reserve mindestens",
+       "description": "Das Plugin sucht die leichteste Form, die rechnerisch so viel mehr als die Kraft aushält. 3 = dreifach. Rechnet mehrmals und dauert länger",
+       "default": 3,
+       "minimum": 1.2,
+       "maximum": 50,
+       "x-solidcraft-visible-when": {
+        "field": "menge",
+        "eq": "leicht"
+       }
       },
       "mindestdicke": {
        "type": "number",
@@ -426,7 +457,7 @@
       "werkstoff": {
        "type": "string",
        "title": "Werkstoff",
-       "description": "Für die Angaben zu Verformung und Reserve, die Form hängt nicht davon ab",
+       "description": "Für die Angaben zu Verformung und Reserve",
        "default": "pla",
        "oneOf": [
         {
@@ -1032,6 +1063,10 @@
         {
          "const": "gramm",
          "title": "Gewicht vorgeben"
+        },
+        {
+         "const": "leicht",
+         "title": "So leicht wie möglich"
         }
        ],
        "x-solidcraft-section": "Form"
@@ -1046,6 +1081,18 @@
        "x-solidcraft-visible-when": {
         "field": "menge",
         "eq": "gramm"
+       }
+      },
+      "reserve": {
+       "type": "number",
+       "title": "Reserve mindestens",
+       "description": "Das Plugin sucht die leichteste Form, die rechnerisch so viel mehr als die Kraft aushält. 3 = dreifach. Rechnet mehrmals und dauert länger",
+       "default": 3,
+       "minimum": 1.2,
+       "maximum": 50,
+       "x-solidcraft-visible-when": {
+        "field": "menge",
+        "eq": "leicht"
        }
       },
       "mindestdicke": {
@@ -1141,7 +1188,7 @@
       "werkstoff": {
        "type": "string",
        "title": "Werkstoff",
-       "description": "Für die Angaben zu Verformung und Reserve, die Form hängt nicht davon ab",
+       "description": "Für die Angaben zu Verformung und Reserve",
        "default": "pla",
        "oneOf": [
         {
@@ -1174,6 +1221,30 @@
         }
        ],
        "x-solidcraft-section": "Rechnung"
+      },
+      "schichten": {
+       "type": "string",
+       "title": "Druckschichten gestapelt",
+       "description": "Nur für die Reserve: gedruckte Teile halten quer zu den Schichten etwa halb so viel. Bei Metall ohne Bedeutung",
+       "default": "egal",
+       "oneOf": [
+        {
+         "const": "egal",
+         "title": "Weiß nicht (vorsichtig)"
+        },
+        {
+         "const": "z",
+         "title": "Nach oben (Z)"
+        },
+        {
+         "const": "x",
+         "title": "Nach rechts (X)"
+        },
+        {
+         "const": "y",
+         "title": "Nach hinten (Y)"
+        }
+       ]
       },
       "farben": {
        "type": "boolean",
