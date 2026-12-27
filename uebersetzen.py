@@ -8,7 +8,6 @@ def um(o, schluessel=''):
     if isinstance(o, list): return [um(x) for x in o]
     if isinstance(o, str) and schluessel in TEXT:
         if m := re.fullmatch(r'Kraft (?:(\d) )?([XYZ]) \(N\)', o): return f"Force {m[1] + ' ' if m[1] else ''}{m[2]} (N)"
-        if m := re.fullmatch(r'Kraft (\d) greift hier an', o): return f'Force {m[1]} acts here'
         if m := re.fullmatch(r'Kraft (\d) an Lager', o): return f'Force {m[1]} on bearing'
         if o not in W: fehlt.append(o); return o
         benutzt.add(o); return W[o]

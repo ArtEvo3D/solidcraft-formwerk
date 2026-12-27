@@ -19,13 +19,15 @@ Einstellungen > Plugins > „Install plugin…“ und `formwerk.zip` wählen. So
 
 1. **Bauraum zeichnen:** ein voller Klotz mit allen Bohrungen. Je mehr Platz, desto besser die Form.
 2. „Generatives Design“ öffnen und den Klotz anklicken.
-3. **Befestigung:** zum Beispiel die Innenflächen der Schraubenlöcher anklicken.
-4. **Kraft:** die Fläche anklicken, an der sie zieht, und Newton eintragen (10 N sind etwa 1 kg,
+3. **Feste Flächen:** zum Beispiel die Innenflächen der Schraubenlöcher anklicken.
+4. **Kraft an Fläche:** die Fläche anklicken, an der sie zieht, und Newton eintragen (10 N sind etwa 1 kg,
    Z minus = nach unten). Bis zu vier Kräfte; das Teil wird für jede einzeln ausgelegt.
 5. Material in Prozent wählen, „Form rechnen“, danach „Ergebnis einfügen“ bestätigen.
 
 Tipps
 
+- Die grauen Zeilen unter den Feldern sagen, was anzuklicken ist und wohin die Kraft zeigt. Was man selten braucht,
+  steckt zugeklappt unter „Symmetrie und Druck“ und „Erweitert“; ein Klick auf die Überschrift öffnet es.
 - **„Letzte Form ändern“** öffnet den Dialog wieder mit allen Einstellungen und allem Angeklickten vom
   letzten Mal, auch bei „Lager verbinden“. Nur noch ändern, was anders sein soll, und neu rechnen. Die alte Form wird nur
   ausgeblendet, zum Vergleichen kannst du sie wieder einblenden.

@@ -19,6 +19,7 @@ mod fachwerk;
 mod fem;
 mod form;
 mod gitter;
+mod hinweise;
 mod kern;
 mod leicht;
 mod verbinden;
@@ -28,6 +29,7 @@ wit_bindgen::generate!({ path: "wit", world: "formwerk" });
 use bau::{Auftrag, Haut, Verlauf};
 use craft::plugin::types::{FieldFailure, PluginError};
 use craft::plugin::{commands, control, files, forms, user_storage};
+use exports::craft::plugin::dialog_provider::Guest as Dialog;
 use exports::craft::plugin::entry::Guest;
 use form::{Form, Formauftrag, Last};
 use gitter::{Art, Gitter, V};
@@ -763,6 +765,14 @@ impl Guest for Plugin {
             "wieder" => wieder(),
             _ => bauen(&p),
         }
+    }
+}
+
+/// Läuft bei jeder Änderung im Dialog: schreibt Hinweise unter die Felder, ändert nie einen Wert.
+impl Dialog for Plugin {
+    fn update_fields(eintrag: String, werte: String) -> Result<String, PluginError> {
+        let p = serde_json::from_str(&werte).map_err(|e| fehler("params", e))?;
+        Ok(hinweise::alle(&eintrag, &p).to_string())
     }
 }
 

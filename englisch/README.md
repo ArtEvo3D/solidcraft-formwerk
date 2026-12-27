@@ -26,12 +26,14 @@ SolidCraft asks you to allow:
 1. **Draw the design space:** a solid block with all its holes. More room gives a better shape.
 2. Open **Generative Design** and pick the block.
 3. **Fixed faces:** for example the inside faces of the screw holes.
-4. **Force:** pick the face it acts on and enter newtons (10 N is about 1 kg, minus Z is down). Up to four
+4. **Force on face:** pick the face it acts on and enter newtons (10 N is about 1 kg, minus Z is down). Up to four
    forces; the part is designed to carry each one on its own.
 5. Choose how much material to keep, press **Compute shape**, then confirm **Insert Result**.
 
 Tips
 
+- The grey lines under the fields tell you what to pick and where the force points. Everything you rarely need is
+  folded away under **Symmetry and printing** and **Advanced**; click a heading to open it.
 - **Edit Last Shape** opens the dialog again with all settings and picked faces from last time.
 - Start with Coarse, then go to Medium or Fine. Medium took 15 seconds to 2 minutes in our tests, depending on
   the part; the very first run is slower.

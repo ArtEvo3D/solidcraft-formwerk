@@ -678,5 +678,5 @@ world screen-plugin {
 }
 
 world formwerk {
-    include command-plugin;
+    include command-dialog-plugin;
 }

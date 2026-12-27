@@ -15,9 +15,7 @@
 "Form rechnen": "Compute shape",
 "Bauraum": "Design space",
 "Voller Klotz mit allen Bohrungen. Nur darin darf Material stehen, also ruhig großzügig": "A solid block with all its holes. Material can only stay inside it, so be generous",
-"Befestigung": "Fixed faces",
 "Flächen, die festsitzen, zum Beispiel die Schraubenlöcher. Nur ein Stück einer Fläche? Vorher eine Skizze darauf zeichnen und die Fläche damit teilen (Split Face)": "Faces that are held in place, such as the screw holes. Only part of a face? Draw a sketch on it first and split the face with it (Split Face)",
-"Kraft greift hier an": "Force acts here",
 "Zum Beispiel die Lagerbohrung": "For example the bearing bore",
 "Kräfte": "Forces",
 "Minus = nach unten. 10 N sind etwa 1 kg": "Minus = down. 10 N is about 1 kg",
@@ -64,7 +62,6 @@
 "Aluminium": "Aluminium",
 "Stahl": "Steel",
 "Titan": "Titanium",
-"Rechnung": "Calculation",
 "Genauigkeit": "Accuracy",
 "Grob (zum Probieren)": "Coarse (to try things out)",
 "Mittel": "Medium",
@@ -142,7 +139,6 @@
 "Vorhandene Teile, um die herum gebaut wird, zum Beispiel das Rad. Darf leer bleiben": "Existing parts to build around, for example the wheel. May stay empty",
 "Kraft an Lager": "Force on bearing",
 "Zum Beispiel das Lager am Rad": "For example the bearing at the wheel",
-"Plus = nach oben. 10 N sind etwa 1 kg": "Plus = up. 10 N is about 1 kg",
 "Leer lassen = dieselben Lager wie bei der ersten Kraft": "Leave empty to use the bearings of the first force",
 "Material": "Material",
 "Wenig": "Little",
@@ -165,7 +161,6 @@
 "Kraft kommt aus": "Force comes from",
 "Aus allen Richtungen gibt gleichmäßig kräftige Beine, zum Beispiel für Halterungen": "All directions gives evenly strong legs, for example for brackets",
 "Nur dieser Richtung": "This direction only",
-"Dieser Richtung, etwas von der Seite": "This direction, a little from the side",
 "Allen Richtungen": "All directions",
 "Verbindet Lager oder einzelne Flächen mit einem tragenden Teil, das um Hindernisse herum wächst. Einen Bauraum braucht es nicht": "Connects bearings or single faces with a load-bearing part that grows around obstacles. No design space needed",
 "Verbinden": "Connect",
@@ -179,5 +174,8 @@
 "Von hier wachsen die Streben zu den festen Flächen": "The struts grow from here to the fixed faces",
 "Kraft 2 an Fläche": "Force 2 on face",
 "Kraft 3 an Fläche": "Force 3 on face",
-"Kraft 4 an Fläche": "Force 4 on face"
+"Kraft 4 an Fläche": "Force 4 on face",
+"Symmetrie und Druck": "Symmetry and printing",
+"Erweitert": "Advanced",
+"Auch etwas seitlich": "Also a little sideways"
 }

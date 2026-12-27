@@ -1,13 +1,14 @@
 {
  "id": "formwerk",
  "name": "Formwerk",
- "version": "0.11.0",
+ "version": "0.12.0",
  "min_host_version": "0.70.0",
  "description": "Leichtbau: generatives Design nach Kräften und Befestigungen, Lager um Hindernisse herum verbinden sowie Gitter im Bauteil (Gyroid, Waben, Stabgitter, Voronoi) mit fester Außenhaut.",
  "capabilities": [
   "commands@0.2",
   "forms@0.1",
-  "user-storage@0.1"
+  "user-storage@0.1",
+  "dialog@0.1"
  ],
  "runtime": {
   "module": "formwerk.wasm",
@@ -63,7 +64,7 @@
       },
       "fest": {
        "type": "array",
-       "title": "Befestigung",
+       "title": "Feste Flächen",
        "description": "Flächen, die festsitzen, zum Beispiel die Schraubenlöcher. Nur ein Stück einer Fläche? Vorher eine Skizze darauf zeichnen und die Fläche damit teilen (Split Face)",
        "maxItems": 60,
        "items": {
@@ -79,7 +80,7 @@
       },
       "last": {
        "type": "array",
-       "title": "Kraft greift hier an",
+       "title": "Kraft an Fläche",
        "description": "Zum Beispiel die Lagerbohrung",
        "maxItems": 60,
        "items": {
@@ -142,7 +143,7 @@
       },
       "last_2": {
        "type": "array",
-       "title": "Kraft 2 greift hier an",
+       "title": "Kraft 2 an Fläche",
        "description": "Leer lassen = dieselben Flächen wie bei der ersten Kraft",
        "maxItems": 60,
        "items": {
@@ -210,7 +211,7 @@
       },
       "last_3": {
        "type": "array",
-       "title": "Kraft 3 greift hier an",
+       "title": "Kraft 3 an Fläche",
        "description": "Leer lassen = dieselben Flächen wie bei der ersten Kraft",
        "maxItems": 60,
        "items": {
@@ -274,7 +275,7 @@
       },
       "last_4": {
        "type": "array",
-       "title": "Kraft 4 greift hier an",
+       "title": "Kraft 4 an Fläche",
        "description": "Leer lassen = dieselben Flächen wie bei der ersten Kraft",
        "maxItems": 60,
        "items": {
@@ -373,29 +374,70 @@
        "maximum": 200,
        "unit": "mm"
       },
-      "rand": {
-       "type": "number",
-       "title": "Rand um gewählte Flächen",
-       "description": "So viel Material bleibt um Löcher und Auflagen immer stehen",
-       "default": 4,
-       "minimum": 0.5,
-       "maximum": 100,
-       "unit": "mm"
+      "rund": {
+       "type": "boolean",
+       "title": "Rund und glatt",
+       "description": "Kanten und Übergänge werden rund und kräftig wie bei einem Knochen, dünne Wände werden vermieden. Bei „Überall gleich dick“ ohne Wirkung",
+       "default": true
       },
-      "halten": {
-       "type": "array",
-       "title": "Außerdem stehen lassen",
-       "description": "Weitere Flächen, an denen Material bleiben soll",
-       "maxItems": 60,
-       "items": {
-        "type": "object"
-       },
-       "x-solidcraft-selection": {
-        "version": 1,
-        "accept": [
-         "face"
-        ]
-       }
+      "werkstoff": {
+       "type": "string",
+       "title": "Werkstoff",
+       "description": "Für die Angaben zu Verformung und Reserve",
+       "default": "pla",
+       "oneOf": [
+        {
+         "const": "pla",
+         "title": "PLA"
+        },
+        {
+         "const": "petg",
+         "title": "PETG"
+        },
+        {
+         "const": "abs",
+         "title": "ABS / ASA"
+        },
+        {
+         "const": "nylon",
+         "title": "Nylon"
+        },
+        {
+         "const": "alu",
+         "title": "Aluminium"
+        },
+        {
+         "const": "stahl",
+         "title": "Stahl"
+        },
+        {
+         "const": "titan",
+         "title": "Titan"
+        }
+       ]
+      },
+      "farben": {
+       "type": "boolean",
+       "title": "Belastung in Farbe zeigen",
+       "description": "Zeigt danach eine bunte Kopie: Blau trägt wenig, Rot am meisten. Die Form selbst ist dann ausgeblendet",
+       "default": false
+      },
+      "gleich_x": {
+       "type": "boolean",
+       "title": "Links und rechts gleich (X)",
+       "default": false,
+       "x-solidcraft-section": "Symmetrie und Druck",
+       "x-solidcraft-section-open": false
+      },
+      "gleich_y": {
+       "type": "boolean",
+       "title": "Vorn und hinten gleich (Y)",
+       "default": false
+      },
+      "gleich_z": {
+       "type": "boolean",
+       "title": "Oben und unten gleich (Z)",
+       "default": false
       },
       "druck": {
        "type": "string",
@@ -433,75 +475,37 @@
         }
        ]
       },
-      "rund": {
-       "type": "boolean",
-       "title": "Rund und glatt",
-       "description": "Kanten und Übergänge werden rund und kräftig wie bei einem Knochen, dünne Wände werden vermieden. Bei „Überall gleich dick“ ohne Wirkung",
-       "default": true
-      },
       "flach": {
        "type": "boolean",
        "title": "Überall gleich dick",
        "description": "Für Platten: die Form ist wie aus der Platte ausgeschnitten, mit geraden Kanten und Löchern ganz hindurch",
        "default": false
       },
-      "gleich_x": {
-       "type": "boolean",
-       "title": "Links und rechts gleich (X)",
-       "default": false
+      "rand": {
+       "type": "number",
+       "title": "Rand um gewählte Flächen",
+       "description": "So viel Material bleibt um Löcher und Auflagen immer stehen",
+       "default": 4,
+       "minimum": 0.5,
+       "maximum": 100,
+       "unit": "mm",
+       "x-solidcraft-section": "Erweitert",
+       "x-solidcraft-section-open": false
       },
-      "gleich_y": {
-       "type": "boolean",
-       "title": "Vorn und hinten gleich (Y)",
-       "default": false
-      },
-      "gleich_z": {
-       "type": "boolean",
-       "title": "Oben und unten gleich (Z)",
-       "default": false
-      },
-      "werkstoff": {
-       "type": "string",
-       "title": "Werkstoff",
-       "description": "Für die Angaben zu Verformung und Reserve",
-       "default": "pla",
-       "oneOf": [
-        {
-         "const": "pla",
-         "title": "PLA"
-        },
-        {
-         "const": "petg",
-         "title": "PETG"
-        },
-        {
-         "const": "abs",
-         "title": "ABS / ASA"
-        },
-        {
-         "const": "nylon",
-         "title": "Nylon"
-        },
-        {
-         "const": "alu",
-         "title": "Aluminium"
-        },
-        {
-         "const": "stahl",
-         "title": "Stahl"
-        },
-        {
-         "const": "titan",
-         "title": "Titan"
-        }
-       ],
-       "x-solidcraft-section": "Rechnung"
-      },
-      "farben": {
-       "type": "boolean",
-       "title": "Belastung in Farbe zeigen",
-       "description": "Zeigt danach eine bunte Kopie: Blau trägt wenig, Rot am meisten. Die Form selbst ist dann ausgeblendet",
-       "default": false
+      "halten": {
+       "type": "array",
+       "title": "Außerdem stehen lassen",
+       "description": "Weitere Flächen, an denen Material bleiben soll",
+       "maxItems": 60,
+       "items": {
+        "type": "object"
+       },
+       "x-solidcraft-selection": {
+        "version": 1,
+        "accept": [
+         "face"
+        ]
+       }
       },
       "genauigkeit": {
        "type": "string",
@@ -529,7 +533,8 @@
        "default": true
       }
      }
-    }
+    },
+    "dialog_hook": true
    },
    {
     "name": "verbinden",
@@ -637,14 +642,14 @@
          "body"
         ]
        },
-       "x-solidcraft-section": "Kräfte",
        "x-solidcraft-visible-when": {
         "field": "anschluss",
         "in": [
          "lager",
          "beides"
         ]
-       }
+       },
+       "x-solidcraft-section": "Kräfte"
       },
       "last_flaechen": {
        "type": "array",
@@ -660,14 +665,14 @@
          "face"
         ]
        },
-       "x-solidcraft-section": "Kräfte",
        "x-solidcraft-visible-when": {
         "field": "anschluss",
         "in": [
          "flaechen",
          "beides"
         ]
-       }
+       },
+       "x-solidcraft-section": "Kräfte"
       },
       "kraft_x": {
        "type": "number",
@@ -686,10 +691,10 @@
       "kraft_z": {
        "type": "number",
        "title": "Kraft Z (N)",
-       "default": 500,
+       "default": -500,
        "minimum": -1000000,
        "maximum": 1000000,
-       "description": "Plus = nach oben. 10 N sind etwa 1 kg"
+       "description": "Minus = nach unten. 10 N sind etwa 1 kg"
       },
       "lastfaelle": {
        "type": "string",
@@ -1041,7 +1046,7 @@
         },
         {
          "const": "seite",
-         "title": "Dieser Richtung, etwas von der Seite"
+         "title": "Auch etwas seitlich"
         },
         {
          "const": "alle",
@@ -1110,86 +1115,11 @@
        "maximum": 200,
        "unit": "mm"
       },
-      "rand": {
-       "type": "number",
-       "title": "Wand um die Lager",
-       "description": "So dick ist der Ring um jede Bohrung",
-       "default": 4,
-       "minimum": 0.5,
-       "maximum": 100,
-       "unit": "mm",
-       "x-solidcraft-visible-when": {
-        "field": "anschluss",
-        "in": [
-         "lager",
-         "beides"
-        ]
-       }
-      },
-      "abstand": {
-       "type": "number",
-       "title": "Luft zum Hindernis",
-       "description": "So viel Platz bleibt überall frei",
-       "default": 3,
-       "minimum": 0,
-       "maximum": 200,
-       "unit": "mm"
-      },
-      "gleich_x": {
-       "type": "boolean",
-       "title": "Links und rechts gleich (X)",
-       "default": false
-      },
-      "gleich_y": {
-       "type": "boolean",
-       "title": "Vorn und hinten gleich (Y)",
-       "default": false
-      },
-      "gleich_z": {
-       "type": "boolean",
-       "title": "Oben und unten gleich (Z)",
-       "default": false
-      },
-      "zugang": {
-       "type": "boolean",
-       "title": "Bohrungen zugänglich halten",
-       "description": "Vor und hinter jeder Bohrung bleibt frei, damit die Schraube hineinpasst",
-       "default": true,
-       "x-solidcraft-visible-when": {
-        "field": "anschluss",
-        "in": [
-         "lager",
-         "beides"
-        ]
-       }
-      },
-      "eben": {
-       "type": "boolean",
-       "title": "Unten eben lassen",
-       "description": "Nichts wächst unter die festen Lager, wenn sie auf einer gemeinsamen Fläche stehen",
-       "default": true,
-       "x-solidcraft-visible-when": {
-        "field": "anschluss",
-        "in": [
-         "lager",
-         "beides"
-        ]
-       }
-      },
       "verzweigt": {
        "type": "boolean",
        "title": "Verzweigte Streben",
        "description": "Mehrere schlanke Streben, die sich wie Finger verzweigen. Sieht organischer aus, gibt bei gleichem Gewicht aber mehr nach",
        "default": false
-      },
-      "platz": {
-       "type": "number",
-       "title": "Platz ringsum",
-       "description": "So weit darf das Teil über die Lager hinausgehen. 0 = automatisch",
-       "default": 0,
-       "minimum": 0,
-       "maximum": 2000,
-       "unit": "mm"
       },
       "werkstoff": {
        "type": "string",
@@ -1225,8 +1155,30 @@
          "const": "titan",
          "title": "Titan"
         }
-       ],
-       "x-solidcraft-section": "Rechnung"
+       ]
+      },
+      "farben": {
+       "type": "boolean",
+       "title": "Belastung in Farbe zeigen",
+       "description": "Zeigt danach eine bunte Kopie: Blau trägt wenig, Rot am meisten. Die Form selbst ist dann ausgeblendet",
+       "default": false
+      },
+      "gleich_x": {
+       "type": "boolean",
+       "title": "Links und rechts gleich (X)",
+       "default": false,
+       "x-solidcraft-section": "Symmetrie und Druck",
+       "x-solidcraft-section-open": false
+      },
+      "gleich_y": {
+       "type": "boolean",
+       "title": "Vorn und hinten gleich (Y)",
+       "default": false
+      },
+      "gleich_z": {
+       "type": "boolean",
+       "title": "Oben und unten gleich (Z)",
+       "default": false
       },
       "schichten": {
        "type": "string",
@@ -1252,11 +1204,67 @@
         }
        ]
       },
-      "farben": {
+      "abstand": {
+       "type": "number",
+       "title": "Luft zum Hindernis",
+       "description": "So viel Platz bleibt überall frei",
+       "default": 3,
+       "minimum": 0,
+       "maximum": 200,
+       "unit": "mm",
+       "x-solidcraft-section": "Erweitert",
+       "x-solidcraft-section-open": false
+      },
+      "rand": {
+       "type": "number",
+       "title": "Wand um die Lager",
+       "description": "So dick ist der Ring um jede Bohrung",
+       "default": 4,
+       "minimum": 0.5,
+       "maximum": 100,
+       "unit": "mm",
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "lager",
+         "beides"
+        ]
+       }
+      },
+      "zugang": {
        "type": "boolean",
-       "title": "Belastung in Farbe zeigen",
-       "description": "Zeigt danach eine bunte Kopie: Blau trägt wenig, Rot am meisten. Die Form selbst ist dann ausgeblendet",
-       "default": false
+       "title": "Bohrungen zugänglich halten",
+       "description": "Vor und hinter jeder Bohrung bleibt frei, damit die Schraube hineinpasst",
+       "default": true,
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "lager",
+         "beides"
+        ]
+       }
+      },
+      "eben": {
+       "type": "boolean",
+       "title": "Unten eben lassen",
+       "description": "Nichts wächst unter die festen Lager, wenn sie auf einer gemeinsamen Fläche stehen",
+       "default": true,
+       "x-solidcraft-visible-when": {
+        "field": "anschluss",
+        "in": [
+         "lager",
+         "beides"
+        ]
+       }
+      },
+      "platz": {
+       "type": "number",
+       "title": "Platz ringsum",
+       "description": "So weit darf das Teil über die Lager hinausgehen. 0 = automatisch",
+       "default": 0,
+       "minimum": 0,
+       "maximum": 2000,
+       "unit": "mm"
       },
       "genauigkeit": {
        "type": "string",
@@ -1284,7 +1292,8 @@
        "default": true
       }
      }
-    }
+    },
+    "dialog_hook": true
    },
    {
     "name": "wieder",
